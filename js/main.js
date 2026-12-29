@@ -1,19 +1,25 @@
-// จุดเริ่มของเกม: โหลดข้อมูลบันทึก เสียง และหน้าจอ
+// จุดเริ่มของเกม: โหลดข้อมูลบันทึก ฉาก 3 มิติ เสียง และหน้าจอ
 import { loadSave, storeSave, clearSave } from './core/storage.js';
 import { Screens } from './ui/screens.js';
+import { DEPARTMENTS } from './data/departments.js';
 
 const MUTE_KEY = 'bme-oncall-muted';
+const LOW_KEY = 'bme-oncall-low';
 let ctx = null;
+const getFlag = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const setFlag = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ไม่มีที่เก็บก็ข้ามไป */ } };
+
+const small = Math.min(window.innerWidth, window.innerHeight) < 600;
+const lowPref = getFlag(LOW_KEY);
 
 const app = {
   save: loadSave(),
-  muted: (() => { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; } })(),
+  muted: getFlag(MUTE_KEY) === '1',
+  lowQuality: lowPref == null ? small : lowPref === '1',
   persist() { storeSave(this.save); },
   reset() { this.save = clearSave(); },
-  toggleMute() {
-    this.muted = !this.muted;
-    try { localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0'); } catch (e) { /* ข้าม */ }
-  },
+  toggleMute() { this.muted = !this.muted; setFlag(MUTE_KEY, this.muted ? '1' : '0'); },
+  setLowQuality(on) { this.lowQuality = on; setFlag(LOW_KEY, on ? '1' : '0'); },
   // เสียงสั้น ๆ สร้างด้วย Web Audio (ไม่มีไฟล์เสียง)
   sound(kind) {
     if (this.muted) return;
@@ -35,6 +41,18 @@ const app = {
   },
 };
 
-const screens = new Screens(document.getElementById('app'), app);
-screens.home();
-window.__bme = { app, screens }; // สำหรับทดสอบ
+async function start() {
+  let world = null;
+  try {
+    const { World } = await import('./render/world.js');
+    world = World.create(document.getElementById('view'), {
+      low: app.lowQuality, depts: DEPARTMENTS, labelLayer: document.getElementById('labels'),
+    });
+  } catch (e) {
+    console.warn('โหลดฉาก 3 มิติไม่ได้ ใช้ภาพแบนแทน', e);
+  }
+  const screens = new Screens(document.getElementById('app'), app, world);
+  screens.home();
+  window.__bme = { app, screens, world }; // สำหรับทดสอบ
+}
+start();

@@ -111,6 +111,10 @@ export function createRun(job, difficulty = 'normal', rng = Math.random) {
 
 export function currentStep(run, job) { return job.steps[run.step] || null; }
 
+// เครื่องอยู่ที่ไหนในขั้นนี้: 'ward' (ในแผนก) หรือ 'shop' (ห้องช่าง)
+export function placeAt(job, step) { return job.shopFrom != null && step >= job.shopFrom ? 'shop' : 'ward'; }
+export function babyAt(job, step) { return !!job.baby && (job.babyUntil == null || step < job.babyUntil); }
+
 function addMistake(run, safety, text) {
   run.mistakes += 1;
   if (safety) run.safety += 1;
@@ -255,6 +259,8 @@ export function validateData() {
     if (!LEVELS.find((l) => l.level === j.level)) errs.push(`${j.id}: ไม่มีด่าน ${j.level}`);
     if (!(j.time > 0) || !(j.pay > 0)) errs.push(`${j.id}: เวลาหรือค่าตอบแทนไม่ถูก`);
     if (!j.steps || !j.steps.length) errs.push(`${j.id}: ไม่มีขั้นตอน`);
+    if (j.shopFrom != null && !(Number.isInteger(j.shopFrom) && j.shopFrom >= 0 && j.shopFrom < j.steps.length)) errs.push(`${j.id}: shopFrom ไม่ถูก`);
+    if (j.babyUntil != null && !j.baby) errs.push(`${j.id}: มี babyUntil แต่ไม่มีทารก`);
     (j.steps || []).forEach((st, i) => {
       const at = `${j.id} ขั้น ${i + 1}`;
       if (st.type === 'choice' || st.type === 'parts') {
@@ -262,7 +268,10 @@ export function validateData() {
         if (ok !== 1) errs.push(`${at}: ต้องมีคำตอบถูก 1 ข้อ (มี ${ok})`);
         if ((st.options || []).length < 2) errs.push(`${at}: ตัวเลือกน้อยกว่า 2`);
         for (const o of st.options || []) if (!o.t || !o.fb) errs.push(`${at}: ตัวเลือกไม่มีข้อความหรือคำอธิบาย`);
-        if (st.type === 'parts') for (const o of st.options) if (!(o.cost >= 0)) errs.push(`${at}: ไม่มีราคา`);
+        if (st.type === 'parts') {
+          for (const o of st.options) if (!(o.cost >= 0)) errs.push(`${at}: ไม่มีราคา`);
+          if (st.part && !(dev && dev.parts[st.part])) errs.push(`${at}: ไม่มีชิ้นส่วน ${st.part}`);
+        }
       } else if (st.type === 'inspect') {
         const d = DEVICES[st.device];
         if (!d) { errs.push(`${at}: ไม่มีเครื่อง ${st.device}`); return; }

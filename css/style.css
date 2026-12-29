@@ -183,3 +183,51 @@ th { background: #f2f8f9; white-space: nowrap; }
   .tickets { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .mbox { animation: none; } }
+
+/* ---------------- โหมด 3 มิติ: ฉากเต็มจอ แผงลอยด้านบน ---------------- */
+#view { display: none; position: fixed; inset: 0; touch-action: none; z-index: 1; }
+body.three #view { display: block; }
+body.three { overflow: hidden; overscroll-behavior: none; }
+#labels { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+#labels.hidden { display: none; }
+.rlabel { position: absolute; left: 0; top: 0; pointer-events: auto; font: inherit; font-size: .8rem; font-weight: 700; display: flex; align-items: center; gap: 6px;
+  background: rgba(255, 255, 255, .92); color: var(--ink); border: 2px solid var(--dc); border-radius: 99px; padding: 4px 10px; box-shadow: var(--shadow); white-space: nowrap; cursor: pointer; }
+.rlabel.sel { background: var(--dc); color: #fff; }
+.rl-b { background: var(--dc); color: #fff; border-radius: 99px; min-width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; }
+.rlabel.sel .rl-b { background: #fff; color: var(--dc); }
+
+body.three #app { position: fixed; inset: 0; max-width: none; margin: 0; min-height: 0; pointer-events: none; z-index: 3; }
+body.three #app > * { pointer-events: auto; }
+body.three .ui.full { pointer-events: auto; overflow-y: auto; background: rgba(238, 245, 246, .82); -webkit-overflow-scrolling: touch; }
+.panel { max-width: 720px; margin: 0 auto; padding: 14px 14px 40px; }
+body.three .ui.full .panel { background: rgba(255, 255, 255, .9); border-radius: 18px; margin: 12px auto; box-shadow: var(--shadow); }
+body.three .top, body.three .playtop { position: fixed; top: 8px; left: 8px; right: 8px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, .92); padding: 8px 10px; }
+body.three .ui.full .top { position: sticky; left: auto; right: auto; top: 0; margin: 0 auto; max-width: 720px; }
+
+.sheet { padding: 12px 14px 20px; }
+body.three .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: rgba(255, 255, 255, .97); border-radius: 20px 20px 0 0; box-shadow: 0 -6px 24px rgba(20, 48, 58, .18); padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+body.three .ui.play-inspect .sheet, body.three .ui.play-measure .sheet { max-height: 40vh; }
+body.three .small-sheet { max-height: none; }
+.grab { width: 44px; height: 5px; border-radius: 3px; background: #c9d6d9; margin: 0 auto 10px; }
+body:not(.three) .grab { display: none; }
+body.three .step { box-shadow: none; padding: 0; background: none; }
+.moving { display: flex; align-items: center; gap: 10px; font-weight: 600; padding: 6px 2px; }
+.moving .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--pri); animation: pulse 1s infinite alternate; }
+@keyframes pulse { from { opacity: .3; transform: scale(.8); } to { opacity: 1; transform: scale(1.1); } }
+.how { font-size: .88rem; color: var(--muted); margin: -4px 0 6px; }
+.reading { font-size: 1.1rem; background: #12303a; color: #7ff0c4; border-radius: 10px; padding: 8px 12px; display: inline-block; font-variant-numeric: tabular-nums; }
+.reading b { font-size: 1.6rem; }
+details.chips { margin-top: 8px; } details.chips summary { cursor: pointer; color: var(--pri); font-size: .88rem; padding: 4px 0; }
+.chip { font: inherit; font-size: .82rem; border: 1px solid var(--line); background: #f6fafb; border-radius: 99px; padding: 6px 10px; margin: 4px 4px 0 0; cursor: pointer; }
+.chip.bad { border-color: var(--danger); color: var(--danger); } .chip.good { border-color: var(--ok); color: var(--ok); }
+body.three .tickets { grid-template-columns: 1fr; }
+body.three .mapsheet .lvname { margin: 6px 0 2px; font-size: 1rem; }
+
+@media (min-width: 900px) {
+  body.three .sheet { top: 76px; right: 12px; left: auto; bottom: 12px; width: 400px; max-height: none; border-radius: 18px; }
+  body.three .ui.play-inspect .sheet, body.three .ui.play-measure .sheet { max-height: none; }
+  body.three .small-sheet { bottom: auto; }
+  body.three .top, body.three .playtop { right: 424px; }
+  body.three .grab { display: none; }
+}

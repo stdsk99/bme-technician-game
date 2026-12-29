@@ -49,11 +49,14 @@ export function renderStep(el, G, onChange) {
     const left = st.need.filter((p) => !run.found[p]).length;
     body = `
       <p class="prompt">${esc(st.prompt)}</p>
-      <div class="devwrap">${deviceSVG(st.device, marks)}</div>
-      <div class="found">${left ? `เหลืออีก ${left} จุด · กดชิ้นที่ปกติเสียเวลา ${E.WRONG_INSPECT_PENALTY} วินาที` : 'พบครบแล้ว'}</div>
+      ${G.three ? '<p class="how">ลากนิ้วเพื่อหมุนเครื่อง ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม แล้วแตะชิ้นส่วนที่อยากตรวจ</p>' : `<div class="devwrap">${deviceSVG(st.device, marks)}</div>`}
+      <div class="found">${left ? `เหลืออีก ${left} จุด · ตรวจชิ้นที่ปกติเสียเวลา ${E.WRONG_INSPECT_PENALTY} วินาที` : 'พบครบแล้ว'}</div>
       <ul class="notes">
         ${Object.keys(run.found).map((p) => `<li class="${st.need.includes(p) ? 'bad' : 'good'}"><b>${esc(dev.parts[p])}</b> ${esc(st.notes[p] || 'ปกติ')}</li>`).join('')}
-      </ul>`;
+      </ul>
+      ${G.three && !run.stepDone ? `<details class="chips"><summary>แตะยาก? เลือกจากชื่อชิ้นส่วนแทนได้</summary>
+        ${Object.entries(dev.parts).map(([pid, name]) => `<button class="chip ${run.found[pid] ? (st.need.includes(pid) ? 'bad' : 'good') : ''}" data-chip="${pid}">${esc(name)}</button>`).join('')}
+      </details>` : ''}`;
   } else if (st.type === 'order') {
     const done = st.items.slice(0, run.orderPos);
     const ord = orderFor(G, key, st.items.length);
@@ -66,7 +69,7 @@ export function renderStep(el, G, onChange) {
   } else if (st.type === 'measure') {
     body = `
       <p class="prompt">${esc(instrumentName(st.instrument))}: ${esc(st.label)}</p>
-      <div class="devwrap">${instrumentSVG(st.instrument, st.value, st.unit)}</div>
+      ${G.three ? `<div class="reading"><b>${esc(st.value)}</b> ${esc(st.unit || '')}</div>` : `<div class="devwrap">${instrumentSVG(st.instrument, st.value, st.unit)}</div>`}
       <div class="limit">เกณฑ์: ${esc(st.limit)}</div>
       <div class="opts two">
         <button class="opt pass" data-pass="1" ${run.stepDone ? 'disabled' : ''}>ผ่าน</button>
@@ -84,16 +87,12 @@ export function renderStep(el, G, onChange) {
     if (!r || r.repeat) return;
     G.feedback = { kind: r.ok ? 'ok' : (r.safety ? 'danger' : 'warn'), text: (r.ok ? 'ถูกต้อง ' : (r.safety ? 'อันตรายต่อผู้ป่วย: ' : 'ยังไม่ใช่: ')) + r.fb.replace(/^ถูกต้อง\s*/, '') };
     G.sound(r.ok ? 'ok' : 'bad');
+    if (r.ok && st.type === 'parts' && st.part && G.hooks && G.hooks.partReplaced) G.hooks.partReplaced(st.part);
     onChange();
   }));
+  el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => doInspect(G, b.dataset.chip, onChange)));
   el.querySelectorAll('[data-part]').forEach((g) => {
-    const go = () => {
-      const r = E.inspectPart(run, job, g.dataset.part);
-      if (!r) return;
-      G.feedback = { kind: r.fault ? 'ok' : 'info', text: `${DEVICES[st.device].parts[g.dataset.part]}: ${r.note}` };
-      G.sound(r.fault ? 'ok' : 'tap');
-      onChange();
-    };
+    const go = () => doInspect(G, g.dataset.part, onChange);
     g.addEventListener('click', go);
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   });
@@ -113,4 +112,17 @@ export function renderStep(el, G, onChange) {
     G.sound(r.ok ? 'ok' : 'bad');
     onChange();
   }));
+}
+
+// ตรวจชิ้นส่วน (เรียกได้ทั้งจากภาพแบน ปุ่มชื่อ และการแตะในฉาก 3 มิติ)
+export function doInspect(G, part, onChange) {
+  const { run, job } = G;
+  const st = E.currentStep(run, job);
+  if (!st || st.type !== 'inspect') return;
+  const r = E.inspectPart(run, job, part);
+  if (!r) return;
+  G.marks[part] = r.fault ? 'fault' : 'ok';
+  G.feedback = { kind: r.fault ? 'ok' : 'info', text: `${DEVICES[st.device].parts[part]}: ${r.note}` };
+  G.sound(r.fault ? 'ok' : 'tap');
+  onChange();
 }
