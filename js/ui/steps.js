@@ -1,7 +1,7 @@
 // วาดขั้นตอนแต่ละชนิด (มินิเกม) และส่งผลการกดไปที่เครื่องคำนวณ
-import * as E from '../core/engine.js?v=3';
-import { DEVICES } from '../data/devices.js?v=3';
-import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=3';
+import * as E from '../core/engine.js?v=4';
+import { DEVICES } from '../data/devices.js?v=4';
+import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=4';
 
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -9,8 +9,12 @@ export function esc(s) {
 
 const TYPE_LABEL = {
   choice: 'ตัดสินใจ', inspect: 'ตรวจหาจุดเสีย', order: 'เรียงขั้นตอน', measure: 'อ่านค่าและตัดสิน', parts: 'เลือกอะไหล่',
+  unbox: 'แกะกล่องตรวจของ', form: 'กรอกบันทึก', pick: 'เลือกเครื่องสำรอง',
 };
-export function typeLabel(t) { return TYPE_LABEL[t] || ''; }
+export function typeLabel(st) {
+  if (st.type === 'choice' && st.who) return `ตอบคำถาม${st.who}`;
+  return TYPE_LABEL[st.type] || '';
+}
 
 // คืนค่าลำดับตัวเลือกที่สลับแล้ว (คงที่ตลอดขั้นนั้น)
 function orderFor(G, key, n) {
@@ -40,6 +44,50 @@ export function renderStep(el, G, onChange) {
           return `<button class="opt ${state}" data-opt="${i}" ${tried || run.stepDone ? 'disabled' : ''}>
             <span>${esc(o.t)}</span>${st.type === 'parts' ? `<span class="cost">${o.cost.toLocaleString('th-TH')} บาท</span>` : ''}
           </button>`;
+        }).join('')}
+      </div>`;
+  } else if (st.type === 'pick') {
+    // ไม่สลับลำดับ เพราะตัวเลือกตรงกับตำแหน่งเครื่องบนชั้น (ซ้าย กลาง ขวา)
+    body = `
+      <p class="prompt">${esc(st.prompt)}</p>
+      ${G.three ? '<p class="how">แตะเครื่องบนชั้นในภาพ หรือแตะการ์ดด้านล่าง</p>' : ''}
+      <div class="opts pickcards">
+        ${st.options.map((o, i) => {
+          const tried = run.tried[`${run.step}:${i}`];
+          const state = tried ? (o.ok ? 'right' : 'wrong') : '';
+          return `<button class="opt pickcard ${state}" data-opt="${i}" ${tried || run.stepDone ? 'disabled' : ''}>
+            <b>${esc(o.t)}</b><ul>${o.details.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>
+          </button>`;
+        }).join('')}
+      </div>`;
+  } else if (st.type === 'unbox') {
+    const ord = orderFor(G, key, st.items.length);
+    const left = st.items.filter((x) => x.bad && !run.found[x.id]).length;
+    body = `
+      <p class="prompt">${esc(st.prompt)}</p>
+      <div class="found">${left ? `เหลืออีก ${left} รายการ · แตะของที่ครบและสภาพดีเสียเวลา ${E.WRONG_INSPECT_PENALTY} วินาที` : 'พบครบแล้ว'}</div>
+      <div class="boxlist">
+        ${ord.map((i) => {
+          const x = st.items[i];
+          const seen = run.found[x.id];
+          return `<button class="boxitem ${seen ? (x.bad ? 'bad' : 'good') : ''}" data-box="${esc(x.id)}" ${seen || run.stepDone ? 'disabled' : ''}>
+            <span class="bi-t">${esc(x.t)}</span>${seen ? `<span class="bi-n">${esc(x.note)}</span>` : '<span class="bi-n">แตะเพื่อตรวจ</span>'}
+          </button>`;
+        }).join('')}
+      </div>`;
+  } else if (st.type === 'form') {
+    body = `
+      <p class="prompt">${esc(st.prompt)}</p>
+      <div class="formsheet">
+        ${st.fields.map((f, fi) => {
+          const done = run.form[fi] != null;
+          const ord = orderFor(G, `${key}f${fi}`, f.options.length);
+          return `<div class="ffield ${done ? 'done' : ''}"><div class="fl">${esc(f.label)}</div>
+            ${done ? `<div class="fv">✓ ${esc(f.options[run.form[fi]])}</div>` : `<div class="fopts">${ord.map((oi) => {
+              const tried = run.tried[`${run.step}:f${fi}:${oi}`];
+              return `<button class="fopt ${tried ? 'wrong' : ''}" data-field="${fi}" data-fopt="${oi}" ${tried ? 'disabled' : ''}>${esc(f.options[oi])}</button>`;
+            }).join('')}</div>`}
+          </div>`;
         }).join('')}
       </div>`;
   } else if (st.type === 'inspect') {
@@ -79,7 +127,7 @@ export function renderStep(el, G, onChange) {
 
   const fb = G.feedback ? `<div class="fb ${G.feedback.kind}" role="status">${esc(G.feedback.text)}</div>` : '';
   const next = run.stepDone ? `<button class="btn primary next" data-act="next">${run.step === job.steps.length - 1 ? 'ปิดงาน' : 'ขั้นต่อไป'}</button>` : '';
-  el.innerHTML = `<div class="steptype">${typeLabel(st.type)}</div>${body}${hintHtml}${fb}${next}`;
+  el.innerHTML = `<div class="steptype">${typeLabel(st)}</div>${body}${hintHtml}${fb}${next}`;
 
   // ---- ผูกการกด ----
   el.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => {
@@ -88,6 +136,25 @@ export function renderStep(el, G, onChange) {
     G.feedback = { kind: r.ok ? 'ok' : (r.safety ? 'danger' : 'warn'), text: (r.ok ? 'ถูกต้อง ' : (r.safety ? 'อันตรายต่อผู้ป่วย: ' : 'ยังไม่ใช่: ')) + r.fb.replace(/^ถูกต้อง\s*/, '') };
     G.sound(r.ok ? 'ok' : 'bad');
     if (r.ok && st.type === 'parts' && st.part && G.hooks && G.hooks.partReplaced) G.hooks.partReplaced(st.part);
+    if (st.type === 'pick' && G.hooks && G.hooks.rackMarked) G.hooks.rackMarked();
+    onChange();
+  }));
+  el.querySelectorAll('[data-box]').forEach((b) => b.addEventListener('click', () => {
+    const r = E.unboxTap(run, job, b.dataset.box);
+    if (!r) return;
+    const it = st.items.find((x) => x.id === b.dataset.box);
+    G.feedback = { kind: r.bad ? 'ok' : 'info', text: `${it.t}: ${r.note}` };
+    G.sound(r.bad ? 'ok' : 'tap');
+    onChange();
+  }));
+  el.querySelectorAll('[data-fopt]').forEach((b) => b.addEventListener('click', () => {
+    const fi = Number(b.dataset.field);
+    const r = E.formAnswer(run, job, fi, Number(b.dataset.fopt));
+    if (!r || r.repeat) return;
+    const f = st.fields[fi];
+    G.feedback = r.ok ? (r.complete ? { kind: 'ok', text: 'กรอกครบถูกต้องทุกช่อง' } : null)
+      : { kind: f.safety ? 'danger' : 'warn', text: `${f.label}: ยังไม่ใช่ ลองคิดว่าข้อมูลนี้จะใช้ทำอะไรต่อ` };
+    G.sound(r.ok ? 'tap' : 'bad');
     onChange();
   }));
   el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => doInspect(G, b.dataset.chip, onChange)));

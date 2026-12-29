@@ -1,7 +1,7 @@
 // ฉาก 3 มิติ: กล้องหมุนรอบจุดสนใจ การแตะเลือก ตัวช่างเดิน เครื่องของงาน และเครื่องวัด
-import * as THREE from '../../vendor/three.module.min.js?v=3';
-import * as M from './models.js?v=3';
-import { ROOMS, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND } from './layout.js?v=3';
+import * as THREE from '../../vendor/three.module.min.js?v=4';
+import * as M from './models.js?v=4';
+import { ROOMS, WARDS, SITE, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND, RACK, RACK_STAND, isFloorDevice, isBedDevice } from './layout.js?v=4';
 
 const MARK = { fault: 0xb91c1c, ok: 0x15803d, glow: 0x0e7c86 };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -58,8 +58,8 @@ export class World {
     this.tech.position.set(SHOP_IDLE.x, 0, SHOP_IDLE.z);
     this.scene.add(this.tech);
     this.nurses = {};
-    for (const id of ['ipd', 'nicu', 'er', 'icu']) {
-      const n = M.buildNurse();
+    for (const id of WARDS) {
+      const n = id === 'or' ? M.buildPerson({ shirt: 0x5fb49c, pants: 0x5fb49c, hat: 0x5fb49c, hair: 0x2b1d16 }) : M.buildNurse();
       const sp = roomSpots(id).nurse;
       n.position.set(sp.x, 0, sp.z);
       n.rotation.y = Math.atan2(roomSpots(id).device.x - sp.x, roomSpots(id).device.z - sp.z);
@@ -80,6 +80,8 @@ export class World {
     this.dev = null;      // เครื่องของงานปัจจุบัน
     this.inst = null;     // เครื่องวัดที่วางอยู่
     this.cart = null;
+    this.carton = null;   // กล่องเครื่องใหม่ (แบบฝึกแกะกล่อง)
+    this.rack = null;     // เครื่องสำรองบนชั้น (แบบฝึกเลือกเครื่อง)
     this.marks = {};
 
     this.labelLayer = labelLayer;
@@ -194,8 +196,8 @@ export class World {
     this.mode = 'overview';
     this.follow = null;
     this.pickParts = false;
-    const r = Math.max(this._fit(11.2), 20);
-    return this.goTo({ target: new THREE.Vector3(0, 0, -0.6), theta: 0.32, phi: 0.78, r, limits: { rMin: 8, rMax: r * 1.5, phiMin: 0.3, phiMax: 1.25 } }, anim ? 0.9 : 0);
+    const r = Math.max(this._fit(SITE.d / 2 - 0.6), 26);
+    return this.goTo({ target: new THREE.Vector3(SITE.x, 0, SITE.z), theta: 0.32, phi: 0.78, r, limits: { rMin: 8, rMax: r * 1.5, phiMin: 0.3, phiMax: 1.25 } }, anim ? 0.9 : 0);
   }
 
   focusRoom(id) {
@@ -218,7 +220,27 @@ export class World {
     const R = this.dev.model.radius;
     const r = this._fit(R * 1.05);
     const face = this.dev.group.rotation.y; // ด้านหน้าเครื่องหันไปทาง +z ของตัวเอง
-    return this.goTo({ target: c, theta: face + 0.35, phi: 1.12, r, limits: { rMin: r * 0.45, rMax: r * 1.8, phiMin: 0.2, phiMax: 1.75 } });
+    return this.goTo({ target: c, theta: face + 0.35, phi: this.dev.model.viewPhi || 1.12, r, limits: { rMin: r * 0.45, rMax: r * 1.8, phiMin: 0.2, phiMax: 1.75 } });
+  }
+
+  // มุมกล้องดูโต๊ะช่าง (แบบฝึกแกะกล่อง)
+  focusBench() {
+    this.mode = 'measure';
+    this.follow = null;
+    this.pickParts = false;
+    const c = new THREE.Vector3(BENCH.x + 0.1, BENCH.top + 0.12, BENCH.z + 0.05);
+    const r = this._fit(0.75);
+    return this.goTo({ target: c, theta: 0.25, phi: 0.85, r, limits: { rMin: r * 0.5, rMax: r * 1.8, phiMin: 0.25, phiMax: 1.45 } });
+  }
+
+  // มุมกล้องดูชั้นเครื่องสำรอง
+  focusRack() {
+    this.mode = 'measure';
+    this.follow = null;
+    this.pickParts = false;
+    const c = new THREE.Vector3(RACK.x, RACK.top + 0.15, RACK.z);
+    const r = this._fit(1.05);
+    return this.goTo({ target: c, theta: 0.1, phi: 0.95, r, limits: { rMin: r * 0.5, rMax: r * 1.8, phiMin: 0.25, phiMax: 1.45 } });
   }
 
   focusMeasure() {
@@ -276,7 +298,7 @@ export class World {
 
   _carryPose(obj) {
     // ถือเครื่องเล็กไว้ด้านหน้า หรือเข็นเครื่องใหญ่ไปข้างหน้า
-    const big = obj.model.kind === 'incubator';
+    const big = isFloorDevice(obj.model.kind);
     const f = new THREE.Vector3(0, 0, big ? 0.85 : 0.32).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.tech.rotation.y);
     obj.group.position.set(this.tech.position.x + f.x, big ? 0 : 0.85, this.tech.position.z + f.z);
     obj.group.rotation.y = this.tech.rotation.y + (big ? Math.PI : Math.PI);
@@ -289,6 +311,8 @@ export class World {
   _clearDevice() {
     if (this.dev) { this.scene.remove(this.dev.group); this.dev = null; }
     this.hideInstrument();
+    this.hideCarton();
+    this.hideRack();
     for (const o of this.hospital.children) if (o.userData.slot) o.userData.slotHidden = false;
   }
 
@@ -319,7 +343,8 @@ export class World {
 
   _placeDevice(place, baby) {
     const job = this.job;
-    const big = job.device === 'incubator';
+    const big = isFloorDevice(job.device);
+    const bed = isBedDevice(job.device);
     const model = M.buildDevice(job.device, { onBench: place === 'shop' && !big, baby });
     const group = model.group;
     const obj = { model, group, place };
@@ -328,7 +353,7 @@ export class World {
       else { group.position.set(BENCH.x - 0.15, BENCH.top, BENCH.z + 0.05); this._face(group, SHOP_STAND); }
     } else {
       const sp = roomSpots(job.dept);
-      if (big) {
+      if (bed) {
         group.position.set(sp.bed1.x, 0, sp.bed1.z);
         this._face(group, sp.techBed);
         for (const o of this.hospital.children) if (o.userData.slot === `${job.dept}:bed1`) o.userData.slotHidden = true;
@@ -348,10 +373,10 @@ export class World {
   devicePos() { return { x: this.dev.group.position.x, z: this.dev.group.position.z }; }
 
   standFor(place) {
-    const big = this.job && this.job.device === 'incubator';
-    if (place === 'shop') return big ? SHOP_BIG_STAND : SHOP_STAND;
+    const dev = this.job && this.job.device;
+    if (place === 'shop') return isFloorDevice(dev) ? SHOP_BIG_STAND : SHOP_STAND;
     const sp = roomSpots(this.job.dept);
-    return big ? sp.techBed : sp.tech;
+    return isBedDevice(dev) ? sp.techBed : sp.tech;
   }
 
   setBaby(on) { if (this.dev && this.dev.model.baby) { this.dev.model.baby.visible = on; this.invalidate(); } }
@@ -366,7 +391,7 @@ export class World {
   // ยกหรือเข็นเครื่องจากแผนกกลับห้องช่าง
   async carryToShop() {
     if (!this.dev || this.dev.place === 'shop') return;
-    const big = this.job.device === 'incubator';
+    const big = isFloorDevice(this.job.device);
     let carried = this.dev;
     if (!big) {
       // เครื่องเล็ก: เปลี่ยนเป็นแบบไม่มีเสา แล้วถือไป
@@ -427,12 +452,12 @@ export class World {
     const yaw = this.dev.group.rotation.y;
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)); // ด้านขวาของเครื่องเมื่อมองจากด้านหน้า
     const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    if (this.dev.place === 'shop' && this.job.device !== 'incubator') {
+    if (this.dev.place === 'shop' && !isFloorDevice(this.job.device)) {
       I.group.position.set(p.x + right.x * 0.55 + fwd.x * 0.1, BENCH.top, p.z + right.z * 0.55 + fwd.z * 0.1);
     } else {
       // วางบนรถเข็นเล็กหน้าเครื่อง
       this.cart = M.buildTable(0.6, 0.45, 0.8, 0xdfe8ea);
-      const cp = new THREE.Vector3(p.x, 0, p.z).addScaledVector(fwd, this.job.device === 'incubator' ? 0.75 : 0.55).addScaledVector(right, 0.45);
+      const cp = new THREE.Vector3(p.x, 0, p.z).addScaledVector(fwd, isFloorDevice(this.job.device) ? 0.75 : 0.55).addScaledVector(right, 0.45);
       this.cart.position.copy(cp); this.cart.rotation.y = yaw;
       this.scene.add(this.cart);
       I.group.position.set(cp.x, 0.8, cp.z);
@@ -450,6 +475,62 @@ export class World {
     if (this.cart) { this.scene.remove(this.cart); this.cart = null; }
     this.invalidate();
   }
+
+  // ---------------- กล่องเครื่องใหม่ ----------------
+  showCarton() {
+    this.hideCarton();
+    const c = M.buildCarton();
+    c.position.set(BENCH.x + 0.5, BENCH.top, BENCH.z + 0.02);
+    c.rotation.y = 0.15;
+    this.scene.add(c);
+    this.carton = c;
+    this.invalidate();
+  }
+
+  hideCarton() { if (this.carton) { this.scene.remove(this.carton); this.carton = null; this.invalidate(); } }
+
+  // ---------------- ชั้นเครื่องสำรอง ----------------
+  // วางเครื่องชนิดเดียวกัน n เครื่องบนชั้น ติดสติกเกอร์ PM และป้ายสถานะ (สีเดียวกันทุกเครื่อง ไม่บอกคำตอบ)
+  showRack(deviceId, n = 3) {
+    this.hideRack();
+    const items = [];
+    for (let i = 0; i < n; i++) {
+      const m = isFloorDevice(deviceId) ? M.buildDevice(deviceId) : M.buildDevice(deviceId, { onBench: true });
+      const x = RACK.x + (i - (n - 1) / 2) * 0.62;
+      m.group.position.set(x, isFloorDevice(deviceId) ? 0 : RACK.top, RACK.z);
+      m.group.rotation.y = 0;
+      const tag = M.box(0.06, 0.04, 0.004, 0xffd166); tag.position.set(x - 0.08, (isFloorDevice(deviceId) ? 0 : RACK.top) + 0.03, RACK.z + 0.24);
+      const num = M.box(0.1, 0.05, 0.004, 0xffffff); num.position.set(x + 0.08, (isFloorDevice(deviceId) ? 0 : RACK.top) + 0.03, RACK.z + 0.24);
+      const sel = M.box(0.5, 0.01, 0.42, 0x0e7c86, { opacity: 0 });
+      sel.position.set(x, (isFloorDevice(deviceId) ? 0 : RACK.top) + 0.006, RACK.z);
+      const g = new THREE.Group(); g.add(m.group, tag, num, sel);
+      g.traverse((o) => { o.userData.rack = i; });
+      this.scene.add(g);
+      items.push({ group: g, sel });
+    }
+    this.rack = items;
+    this.pickRack = true;
+    this.invalidate();
+  }
+
+  // ไฮไลต์เครื่องบนชั้น: state[i] = 'ok' | 'fault' | null
+  markRack(state) {
+    if (!this.rack) return;
+    this.rack.forEach((it, i) => {
+      const m = state[i];
+      it.sel.material = M.mat(m === 'ok' ? MARK.ok : m === 'fault' ? MARK.fault : 0x0e7c86, { opacity: m ? 0.55 : 0 });
+    });
+    this.invalidate();
+  }
+
+  hideRack() {
+    if (this.rack) { for (const it of this.rack) this.scene.remove(it.group); this.rack = null; }
+    this.pickRack = false;
+    this.invalidate();
+  }
+
+  async goToRack() { await this.walk(RACK_STAND); this.faceTo({ x: RACK.x, z: RACK.z }); }
+  async backToDevice() { this.hideRack(); await this.goToDevice(); }
 
   _lcdTexture(title, value, unit) {
     const c = document.createElement('canvas'); c.width = 512; c.height = 200;
@@ -549,6 +630,11 @@ export class World {
     const ndc = new THREE.Vector2(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
+    if (this.pickRack && this.rack) {
+      const hit = ray.intersectObjects(this.rack.map((it) => it.group), true).find((h) => h.object.visible);
+      if (hit && hit.object.userData.rack != null) this.emit('rack', hit.object.userData.rack);
+      return;
+    }
     if (this.pickParts && this.dev) {
       const first = this._firstPart(ray);
       if (first) { this.emit('part', first); return; }

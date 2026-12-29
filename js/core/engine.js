@@ -1,9 +1,9 @@
 // เครื่องคำนวณของเกม: ไม่แตะหน้าจอ จึงทดสอบแยกได้ด้วย node --test
-import { JOBS, LEVELS } from '../data/jobs.js?v=3';
-import { EVENTS } from '../data/events.js?v=3';
-import { DEVICES } from '../data/devices.js?v=3';
-import { DEPARTMENTS } from '../data/departments.js?v=3';
-import { STAGES } from '../data/stages.js?v=3';
+import { JOBS, LEVELS, LEVEL_BUDGET } from '../data/jobs.js?v=4';
+import { EVENTS } from '../data/events.js?v=4';
+import { DEVICES } from '../data/devices.js?v=4';
+import { DEPARTMENTS } from '../data/departments.js?v=4';
+import { STAGES } from '../data/stages.js?v=4';
 
 export const SAVE_VERSION = 1;
 export const WRONG_INSPECT_PENALTY = 5; // วินาที ต่อการกดชิ้นส่วนที่ปกติ (นับครั้งเดียวต่อชิ้น)
@@ -21,6 +21,9 @@ export const RANKS = [
   { min: 60, name: 'พร้อมสอบเป็นช่างประจำ' },
 ];
 
+export const SAT_START = 70;   // ความพึงพอใจเริ่มต้นของทุกแผนก (เต็ม 100)
+export const SHIFT_SIZE = 4;   // จำนวนใบงานในหนึ่งเวร
+
 export function jobById(id) { return JOBS.find((j) => j.id === id) || null; }
 
 // ---------------- ข้อมูลบันทึก ----------------
@@ -31,6 +34,10 @@ export function newSave() {
     rep: 0,
     best: {},        // jobId -> ดาวสูงสุด (0-3)
     log: [],         // ประวัติการทำงานแต่ละครั้ง
+    sat: {},         // deptId -> ความพึงพอใจของแผนก 0-100
+    partsByJob: {},  // jobId -> ค่าอะไหล่ของการทำงานครั้งล่าสุด (ใช้คิดงบของด่าน)
+    shifts: 0,       // จำนวนเวรที่ทำครบ
+    shiftBest: 0,    // คะแนนจัดลำดับงานดีที่สุดของเวร
     settings: { difficulty: 'normal', teacher: false },
   };
 }
@@ -46,6 +53,14 @@ export function parseSave(text) {
       for (const [k, v] of Object.entries(d.best)) if (jobById(k) && Number.isInteger(v)) s.best[k] = Math.max(0, Math.min(3, v));
     }
     if (Array.isArray(d.log)) s.log = d.log.slice(-200);
+    if (d.sat && typeof d.sat === 'object') {
+      for (const [k, v] of Object.entries(d.sat)) if (DEPARTMENTS[k] && Number.isFinite(v)) s.sat[k] = Math.max(0, Math.min(100, Math.round(v)));
+    }
+    if (d.partsByJob && typeof d.partsByJob === 'object') {
+      for (const [k, v] of Object.entries(d.partsByJob)) if (jobById(k) && Number.isFinite(v) && v >= 0) s.partsByJob[k] = v;
+    }
+    if (Number.isInteger(d.shifts) && d.shifts >= 0) s.shifts = d.shifts;
+    if (Number.isFinite(d.shiftBest) && d.shiftBest >= 0) s.shiftBest = d.shiftBest;
     if (d.settings) {
       if (DIFFICULTY[d.settings.difficulty]) s.settings.difficulty = d.settings.difficulty;
       s.settings.teacher = !!d.settings.teacher;
@@ -62,6 +77,17 @@ export function isLevelUnlocked(save, level) {
   const L = LEVELS.find((l) => l.level === level);
   return !!L && totalStars(save) >= L.unlockStars;
 }
+
+export function satOf(save, dept) { return save.sat[dept] ?? SAT_START; }
+
+// งบอะไหล่ของด่าน: รวมค่าอะไหล่ของการทำงานครั้งล่าสุดของทุกงานในด่าน
+export function budgetFor(level) { return LEVEL_BUDGET[level] ?? 0; }
+export function spentFor(save, level) {
+  return JOBS.filter((j) => j.level === level).reduce((a, j) => a + (save.partsByJob[j.id] || 0), 0);
+}
+
+// โหมดเวร เปิดเมื่อเปิดด่าน 3 ได้ (คือผ่านด่าน 2)
+export function isShiftUnlocked(save) { return isLevelUnlocked(save, 3); }
 
 export function rankFor(rep) {
   let r = RANKS[0];
@@ -100,7 +126,8 @@ export function createRun(job, difficulty = 'normal', rng = Math.random) {
     penalty: 0,      // วินาทีที่เสียเพิ่ม
     partsCost: 0,
     tried: {},       // `${step}:${idx}` -> true (ตัวเลือกที่ลองแล้ว)
-    found: {},       // ชิ้นส่วนที่ตรวจแล้วในขั้นปัจจุบัน
+    found: {},       // ชิ้นส่วน (หรือของในกล่อง) ที่ตรวจแล้วในขั้นปัจจุบัน
+    form: {},        // ช่องของแบบฟอร์มที่กรอกถูกแล้ว fieldIndex -> optionIndex
     orderPos: 0,
     stepDone: false,
     event: ev ? { ...ev, done: false, ok: null } : null,
@@ -128,7 +155,7 @@ export function useHint(run) {
 // เลือกตอบคำถาม (choice) หรือเลือกอะไหล่ (parts)
 export function answerOption(run, job, idx) {
   const st = currentStep(run, job);
-  if (!st || run.stepDone || (st.type !== 'choice' && st.type !== 'parts')) return null;
+  if (!st || run.stepDone || !['choice', 'parts', 'pick'].includes(st.type)) return null;
   const opt = st.options[idx];
   if (!opt) return null;
   const key = `${run.step}:${idx}`;
@@ -139,8 +166,41 @@ export function answerOption(run, job, idx) {
     run.stepDone = true;
     return { ok: true, fb: opt.fb };
   }
+  // ซื้ออะไหล่ผิด เสียค่าอะไหล่ไปด้วย
+  if (st.type === 'parts') run.partsCost += opt.cost || 0;
   addMistake(run, opt.safety, opt.fb);
   return { ok: false, safety: !!opt.safety, fb: opt.fb };
+}
+
+// แกะกล่อง: แตะของแต่ละรายการเพื่อตรวจ ต้องหาของที่ขาดหรือเสียหายให้ครบ
+export function unboxTap(run, job, itemId) {
+  const st = currentStep(run, job);
+  if (!st || st.type !== 'unbox' || run.stepDone) return null;
+  const item = st.items.find((x) => x.id === itemId);
+  if (!item) return null;
+  const first = !run.found[itemId];
+  run.found[itemId] = true;
+  if (!item.bad && first) run.penalty += WRONG_INSPECT_PENALTY;
+  const left = st.items.filter((x) => x.bad && !run.found[x.id]).length;
+  if (left === 0) run.stepDone = true;
+  return { bad: !!item.bad, note: item.note, left, complete: left === 0 };
+}
+
+// กรอกแบบฟอร์ม: เลือกคำตอบของแต่ละช่อง ช่องที่ถูกจะล็อกไว้ ครบทุกช่องจึงผ่านขั้นนี้
+export function formAnswer(run, job, fi, oi) {
+  const st = currentStep(run, job);
+  if (!st || st.type !== 'form' || run.stepDone) return null;
+  const f = st.fields[fi];
+  if (!f || !f.options[oi] || run.form[fi] != null) return null;
+  const key = `${run.step}:f${fi}:${oi}`;
+  if (run.tried[key]) return { ok: false, repeat: true };
+  run.tried[key] = true;
+  const ok = oi === f.answer;
+  if (ok) {
+    run.form[fi] = oi;
+    if (st.fields.every((_, i) => run.form[i] != null)) run.stepDone = true;
+  } else addMistake(run, !!f.safety, `${f.label}: ควรเป็น "${f.options[f.answer]}"`);
+  return { ok, complete: run.stepDone, right: f.options[f.answer] };
 }
 
 // กดตรวจชิ้นส่วน
@@ -192,6 +252,7 @@ export function advance(run, job) {
   run.step += 1;
   run.stepDone = false;
   run.found = {};
+  run.form = {};
   run.orderPos = 0;
   if (run.step >= job.steps.length) { run.finished = true; return 'done'; }
   if (run.event && !run.event.done && run.event.at === run.step) return 'event';
@@ -230,20 +291,88 @@ export function computeReward(run, job, stars) {
   return { pay, rep, partsCost: run.partsCost };
 }
 
+// ความพึงพอใจของแผนกที่เปลี่ยนจากงานนี้
+export function satDelta(run, stars, overBudget) {
+  let d = [-8, 0, 4, 8][stars.count];
+  d -= run.safety * 6;
+  if (stars.done && stars.limit != null && stars.used > stars.limit) d -= 5; // ส่งเครื่องช้า
+  if (overBudget) d -= 5;
+  return d;
+}
+
 export function finishRun(save, run, job, elapsedSec, now = new Date()) {
   const stars = computeStars(run, job, elapsedSec);
   const reward = computeReward(run, job, stars);
+  // งบอะไหล่ของด่าน
+  const budget = budgetFor(job.level);
+  const wasOver = budget > 0 && spentFor(save, job.level) > budget;
+  save.partsByJob[job.id] = run.partsCost;
+  const spent = spentFor(save, job.level);
+  const overBudget = budget > 0 && spent > budget;
+  reward.budget = budget;
+  reward.spent = spent;
+  reward.overBudget = overBudget;
+  if (overBudget && !wasOver) reward.rep -= 2;
+  // ความพึงพอใจของแผนก
+  reward.sat = satDelta(run, stars, overBudget);
+  save.sat[job.dept] = Math.max(0, Math.min(100, satOf(save, job.dept) + reward.sat));
+  reward.satNow = save.sat[job.dept];
   save.money += reward.pay;
   save.rep = Math.max(0, save.rep + reward.rep);
   save.best[job.id] = Math.max(save.best[job.id] || 0, stars.count);
   save.log.push({
     jobId: job.id, title: job.title, at: now.toISOString(), difficulty: run.difficulty,
     stars: stars.count, mistakes: run.mistakes, safety: run.safety, hints: run.hints,
-    seconds: Math.round(stars.used), event: run.event ? run.event.id : null, eventOk: run.event ? run.event.ok : null,
+    seconds: Math.round(stars.used), parts: run.partsCost, event: run.event ? run.event.id : null, eventOk: run.event ? run.event.ok : null,
   });
   if (save.log.length > 200) save.log = save.log.slice(-200);
   return { stars, reward };
 }
+
+// ---------------- โหมดเวร ----------------
+// สุ่มใบงาน 4 ใบจากด่านที่เปิดแล้ว ให้มีความเร่งด่วนต่างกัน ผู้เล่นต้องเลือกลำดับเอง
+export function createShift(save, rng = Math.random, size = SHIFT_SIZE) {
+  const pool = JOBS.filter((j) => isLevelUnlocked(save, j.level));
+  const byP = { 3: [], 2: [], 1: [] };
+  for (const j of shuffled(pool, rng)) (byP[j.priority] || byP[2]).push(j);
+  const pick = [];
+  // ให้มีงานด่วนมากและงานตามแผนอย่างน้อยอย่างละ 1 ใบ ถ้ามี
+  for (const p of [3, 1, 2]) if (byP[p].length && pick.length < size) pick.push(byP[p].shift());
+  const rest = shuffled([...byP[3], ...byP[2], ...byP[1]], rng);
+  while (pick.length < size && rest.length) pick.push(rest.shift());
+  return { jobs: shuffled(pick, rng).map((j) => j.id), done: [], picks: [], points: 0, results: {} };
+}
+
+export function shiftRemaining(shift) { return shift.jobs.filter((id) => !shift.done.includes(id)); }
+
+// เลือกงานถัดไปในเวร: ถูกถ้าเลือกงานที่เร่งด่วนที่สุดที่เหลืออยู่
+export function shiftPick(shift, jobId) {
+  const left = shiftRemaining(shift);
+  if (!left.includes(jobId)) return null;
+  const maxP = Math.max(...left.map((id) => jobById(id).priority || 2));
+  const p = jobById(jobId).priority || 2;
+  const ok = p >= maxP;
+  const best = left.filter((id) => (jobById(id).priority || 2) === maxP);
+  shift.picks.push({ jobId, ok });
+  if (ok) shift.points += 1;
+  return { ok, best };
+}
+
+export function shiftRecord(shift, jobId, starsCount) {
+  if (!shift.done.includes(jobId)) shift.done.push(jobId);
+  shift.results[jobId] = starsCount;
+}
+
+export function shiftFinish(save, shift) {
+  const stars = Object.values(shift.results).reduce((a, b) => a + b, 0);
+  const rep = shift.points; // ชื่อเสียงเพิ่ม 1 ต่อการเลือกลำดับถูก
+  save.rep += rep;
+  save.shifts += 1;
+  save.shiftBest = Math.max(save.shiftBest, shift.points);
+  return { stars, points: shift.points, max: shift.jobs.length, rep };
+}
+
+export const PRIORITY_NAME = { 3: 'ด่วนมาก ผู้ป่วยรออยู่', 2: 'ควรทำในเวรนี้', 1: 'งานตามแผน รอได้' };
 
 // ---------------- ตรวจความถูกต้องของข้อมูล (ใช้ในชุดทดสอบ) ----------------
 export function validateData() {
@@ -261,9 +390,10 @@ export function validateData() {
     if (!j.steps || !j.steps.length) errs.push(`${j.id}: ไม่มีขั้นตอน`);
     if (j.shopFrom != null && !(Number.isInteger(j.shopFrom) && j.shopFrom >= 0 && j.shopFrom < j.steps.length)) errs.push(`${j.id}: shopFrom ไม่ถูก`);
     if (j.babyUntil != null && !j.baby) errs.push(`${j.id}: มี babyUntil แต่ไม่มีทารก`);
+    if (![1, 2, 3].includes(j.priority)) errs.push(`${j.id}: ไม่ระบุความเร่งด่วน`);
     (j.steps || []).forEach((st, i) => {
       const at = `${j.id} ขั้น ${i + 1}`;
-      if (st.type === 'choice' || st.type === 'parts') {
+      if (st.type === 'choice' || st.type === 'parts' || st.type === 'pick') {
         const ok = (st.options || []).filter((o) => o.ok).length;
         if (ok !== 1) errs.push(`${at}: ต้องมีคำตอบถูก 1 ข้อ (มี ${ok})`);
         if ((st.options || []).length < 2) errs.push(`${at}: ตัวเลือกน้อยกว่า 2`);
@@ -272,6 +402,7 @@ export function validateData() {
           for (const o of st.options) if (!(o.cost >= 0)) errs.push(`${at}: ไม่มีราคา`);
           if (st.part && !(dev && dev.parts[st.part])) errs.push(`${at}: ไม่มีชิ้นส่วน ${st.part}`);
         }
+        if (st.type === 'pick') for (const o of st.options) if (!Array.isArray(o.details) || !o.details.length) errs.push(`${at}: เครื่องบนชั้นไม่มีรายละเอียด`);
       } else if (st.type === 'inspect') {
         const d = DEVICES[st.device];
         if (!d) { errs.push(`${at}: ไม่มีเครื่อง ${st.device}`); return; }
@@ -281,6 +412,14 @@ export function validateData() {
           if (!st.notes || !st.notes[p]) errs.push(`${at}: ชิ้น ${p} ไม่มีคำอธิบาย`);
         }
         for (const p of Object.keys(st.notes || {})) if (!d.parts[p]) errs.push(`${at}: notes มีชิ้นที่ไม่รู้จัก ${p}`);
+      } else if (st.type === 'unbox') {
+        if (!st.items || st.items.length < 3) errs.push(`${at}: ของในกล่องน้อยกว่า 3`);
+        if (!(st.items || []).some((x) => x.bad)) errs.push(`${at}: ไม่มีของที่ขาดหรือเสียหาย`);
+        if (new Set((st.items || []).map((x) => x.id)).size !== (st.items || []).length) errs.push(`${at}: รหัสของในกล่องซ้ำ`);
+        for (const x of st.items || []) if (!x.t || !x.note) errs.push(`${at}: ของในกล่องไม่มีชื่อหรือคำอธิบาย`);
+      } else if (st.type === 'form') {
+        if (!st.fields || !st.fields.length) errs.push(`${at}: ไม่มีช่องในแบบฟอร์ม`);
+        for (const f of st.fields || []) if (!f.label || !f.options || f.options.length < 2 || !Number.isInteger(f.answer) || !f.options[f.answer]) errs.push(`${at}: ช่อง ${f.label || '?'} ไม่ถูก`);
       } else if (st.type === 'order') {
         if (!st.items || st.items.length < 3) errs.push(`${at}: รายการน้อยกว่า 3`);
         if (new Set(st.items).size !== st.items.length) errs.push(`${at}: รายการซ้ำ`);
@@ -292,6 +431,7 @@ export function validateData() {
       }
     });
   }
+  for (const l of LEVELS) if (!(LEVEL_BUDGET[l.level] > 0)) errs.push(`ด่าน ${l.level}: ไม่มีงบอะไหล่`);
   for (const e of EVENTS) {
     if (e.options.filter((o) => o.ok).length !== 1) errs.push(`เหตุการณ์ ${e.id}: ต้องมีคำตอบถูก 1 ข้อ`);
     for (const d of e.depts) if (!DEPARTMENTS[d]) errs.push(`เหตุการณ์ ${e.id}: ไม่มีแผนก ${d}`);

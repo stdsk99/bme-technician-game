@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDevice, buildHospital, buildInstrument, buildTech } from '../js/render/models.js';
-import { ROOMS, roomSpots, pathBetween, inRoom, SHOP_IDLE, SHOP_STAND, SHOP_BIG_STAND } from '../js/render/layout.js';
+import { ROOMS, WARDS, roomSpots, pathBetween, inRoom, SHOP_IDLE, SHOP_STAND, SHOP_BIG_STAND, RACK_STAND, isFloorDevice } from '../js/render/layout.js';
 import { DEVICES } from '../js/data/devices.js';
 import { DEPARTMENTS } from '../js/data/departments.js';
 import { JOBS } from '../js/data/jobs.js';
@@ -21,7 +21,7 @@ test('ชิ้นส่วนที่งานให้ตรวจ มอง�
   for (const job of JOBS) {
     job.steps.forEach((st, i) => {
       if (st.type !== 'inspect') return;
-      const onBench = job.shopFrom != null && i >= job.shopFrom && job.device !== 'incubator';
+      const onBench = job.shopFrom != null && i >= job.shopFrom && !isFloorDevice(job.device);
       const m = buildDevice(job.device, { onBench });
       for (const p of st.need) assert.ok(m.parts[p].children.length > 0, `${job.id} ${p} ต้องมีรูปในโมเดล`);
     });
@@ -31,12 +31,14 @@ test('ชิ้นส่วนที่งานให้ตรวจ มอง�
 test('สร้างอาคาร เครื่องวัด และตัวช่างได้', () => {
   const h = buildHospital(DEPARTMENTS);
   assert.equal(h.floors.length, Object.keys(ROOMS).length);
-  for (const t of ['esa', 'dmm', 'flow', 'thermo', 'sim', 'alarm']) assert.ok(buildInstrument(t).screen);
+  for (const t of new Set(JOBS.flatMap((j) => j.steps.filter((x) => x.type === 'measure').map((x) => x.instrument)))) assert.ok(buildInstrument(t).screen);
   assert.ok(buildTech().userData.limbs.legL);
 });
 
 test('เส้นทางเดินจากห้องช่างไปทุกแผนกและกลับ เดินผ่านประตูและทางเดิน', () => {
-  for (const id of ['ipd', 'nicu', 'er', 'icu']) {
+  assert.deepEqual(WARDS.sort(), Object.keys(DEPARTMENTS).sort());
+  assert.ok(inRoom('shop', RACK_STAND));
+  for (const id of WARDS) {
     const sp = roomSpots(id);
     for (const target of [sp.tech, sp.techBed]) {
       assert.ok(inRoom(id, target), `${id} จุดยืนต้องอยู่ในห้อง`);

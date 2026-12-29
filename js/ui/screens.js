@@ -1,12 +1,13 @@
 // หน้าจอทั้งหมดของเกม ซ้อนบนฉาก 3 มิติ: หน้าแรก แผนผัง ใบงาน ทำงาน เหตุการณ์ สรุปผล สมุดบันทึก วิธีเล่น
 // ถ้าเครื่องไม่รองรับ 3 มิติ (world = null) จะใช้ภาพวาดแบนแทนโดยอัตโนมัติ
-import * as E from '../core/engine.js?v=3';
-import { JOBS, LEVELS } from '../data/jobs.js?v=3';
-import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=3';
-import { DEVICES } from '../data/devices.js?v=3';
-import { STAGES } from '../data/stages.js?v=3';
-import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=3';
-import { renderStep, esc } from './steps.js?v=3';
+import * as E from '../core/engine.js?v=4';
+import { JOBS, LEVELS } from '../data/jobs.js?v=4';
+import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=4';
+import { DEVICES } from '../data/devices.js?v=4';
+import { STAGES } from '../data/stages.js?v=4';
+import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=4';
+import { renderStep, esc } from './steps.js?v=4';
+import { isFloorDevice } from '../render/layout.js?v=4';
 
 const NOTE = 'ตัวเลขทางเทคนิคในเกมเป็นค่าตัวอย่างเพื่อการเรียนรู้ ยังไม่ได้ตรวจกับมาตรฐานหรือคู่มือผู้ผลิต และวิธีปฏิบัติเป็นแนวทางทั่วไป ควรเทียบกับระเบียบของโรงพยาบาลจริง';
 
@@ -32,6 +33,7 @@ export class Screens {
     if (world) {
       world.on('room', (id) => this.onRoomTap(id));
       world.on('part', (id) => this.onPartTap(id));
+      world.on('rack', (i) => this.onRackTap(i));
     }
     document.body.classList.toggle('three', !!world);
     // แจ้งฉาก 3 มิติว่าแผงด้านล่างหรือด้านข้างบังจอแค่ไหน เพื่อให้ภาพอยู่กลางพื้นที่ที่เหลือ
@@ -119,7 +121,10 @@ export class Screens {
         <h1>ช่างเครื่องมือแพทย์<br><span>เวรวันนี้</span></h1>
         <p>รับใบแจ้งงานจากแผนกต่าง ๆ เดินไปตรวจ ซ่อม บำรุงรักษา และทดสอบเครื่องมือแพทย์ โดยให้ความปลอดภัยของผู้ป่วยมาก่อน</p>
       </div>
-      <button class="btn primary big" data-act="start">เริ่มเวร</button>
+      <button class="btn primary big" data-act="start">เลือกงานจากแผนผัง</button>
+      ${E.isShiftUnlocked(s)
+        ? `<button class="btn big shiftbtn" data-act="shift">โหมดเวร: รับใบงานพร้อมกัน ${E.SHIFT_SIZE} ใบ</button>`
+        : `<p class="small center">โหมดเวรเปิดเมื่อผ่านด่าน 2 (ได้ดาวรวม ${LEVELS.find((l) => l.level === 3).unlockStars} ดวง)</p>`}
       <section class="card">
         <h2>ระดับความยาก</h2>
         <div class="seg">${Object.values(E.DIFFICULTY).map((x) => `<button class="${x.id === d ? 'on' : ''}" data-diff="${x.id}">${x.name}</button>`).join('')}</div>
@@ -133,9 +138,11 @@ export class Screens {
       </div>
       <p class="note">${NOTE}</p>
       <button class="link danger" data-act="reset">ล้างข้อมูลการเล่นทั้งหมด</button>
-      <p class="credit">รอบ 1 · เกมสำหรับฝึกนักศึกษาเทคโนโลยีสุขภาพ</p>
+      <p class="credit">รอบ 2 · เกมสำหรับฝึกนักศึกษาเทคโนโลยีสุขภาพ</p>
     </main>`, 'full');
-    this.root.querySelector('[data-act="start"]').addEventListener('click', () => this.map());
+    this.root.querySelector('[data-act="start"]').addEventListener('click', () => { this.shift = null; this.map(); });
+    const sb = this.root.querySelector('[data-act="shift"]');
+    if (sb) sb.addEventListener('click', () => this.shiftStart());
     this.root.querySelectorAll('[data-diff]').forEach((b) => b.addEventListener('click', () => { s.settings.difficulty = b.dataset.diff; this.app.persist(); this.home(); }));
     this.root.querySelector('#teacher').addEventListener('change', (e) => { s.settings.teacher = e.target.checked; this.app.persist(); });
     const lq = this.root.querySelector('#lowq');
@@ -186,8 +193,10 @@ export class Screens {
         }).join('')}</div>
         <h2 class="lvname">${esc(L.name)}</h2>
         ${unlocked ? '' : `<div class="locked">ด่านนี้เปิดเมื่อได้ดาวรวม ${L.unlockStars} ดวง ตอนนี้มี ${E.totalStars(s)} ดวง</div>`}
+        ${this.budgetBar(this.level)}
         ${flat}
-        <div class="filter">${this.deptFilter ? `แสดงเฉพาะ ${esc(DEPARTMENTS[this.deptFilter].name)} <button class="link" data-act="clear">แสดงทุกแผนก</button>` : 'แตะห้องบนแผนผังเพื่อดูเฉพาะงานของแผนกนั้น'}</div>
+        <div class="filter">${this.deptFilter ? `แสดงเฉพาะ ${esc(DEPARTMENTS[this.deptFilter].name)} · ความพึงพอใจ ${E.satOf(s, this.deptFilter)}/100 <button class="link" data-act="clear">แสดงทุกแผนก</button>` : 'แตะห้องบนแผนผังเพื่อดูเฉพาะงานของแผนกนั้น'}</div>
+        ${this.satList()}
         <div class="tickets">
           ${list.map((j) => {
             const d = DEPARTMENTS[j.dept];
@@ -214,6 +223,21 @@ export class Screens {
     this.root.querySelectorAll('[data-job]').forEach((b) => b.addEventListener('click', () => this.brief(E.jobById(b.dataset.job))));
   }
 
+  budgetBar(level) {
+    const s = this.app.save;
+    const b = E.budgetFor(level), sp = E.spentFor(s, level);
+    const pct = b ? Math.min(100, Math.round((sp / b) * 100)) : 0;
+    return `<div class="budget ${sp > b ? 'over' : ''}"><div class="bt">งบอะไหล่ของด่านนี้ ใช้ไป ${money(sp)} จาก ${money(b)}</div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+  }
+
+  satList() {
+    const s = this.app.save;
+    return `<details class="satlist"><summary>ความพึงพอใจของแผนก</summary><ul>${Object.values(DEPARTMENTS).map((d) => {
+      const v = E.satOf(s, d.id);
+      return `<li style="--dc:${d.color}"><span>${d.short} ${esc(d.name)}</span><span class="bar"><i style="width:${v}%"></i></span><b>${v}</b></li>`;
+    }).join('')}</ul><p class="small">ส่งเครื่องคืนช้า ผิดด้านความปลอดภัย หรือใช้งบอะไหล่เกิน ทำให้แผนกพอใจลดลง</p></details>`;
+  }
+
   // ---------------- ใบงาน ----------------
   brief(job) {
     this.stopTimer();
@@ -236,15 +260,17 @@ export class Screens {
             <dt>ช่วงวงจรชีวิตเครื่อง</dt><dd>${esc(STAGES[job.stage].name)}</dd>
             <dt>เครื่องอยู่ที่</dt><dd>${startShop ? 'ห้องช่าง' : esc(d.name)}</dd>
             <dt>ความเร่งด่วนของแผนก</dt><dd>${esc(d.urgency)} · ${esc(d.note)}</dd>
+            ${this.shift ? '' : `<dt>ความเร่งด่วนของงาน</dt><dd>${esc(E.PRIORITY_NAME[job.priority] || '')}</dd>`}
+            <dt>ความพึงพอใจของแผนก</dt><dd>${E.satOf(s, job.dept)}/100</dd>
             <dt>เวลา</dt><dd>${limit == null ? 'ไม่จับเวลา (ระดับง่าย)' : `${fmtTime(limit)} นาที`}</dd>
             <dt>ค่าตอบแทนเต็ม</dt><dd>${money(job.pay)}</dd>
           </dl>
           <div class="starhelp">ดาว 3 ดวง: ปิดงานได้ · ไม่มีข้อผิดพลาดด้านความปลอดภัย · ทันเวลาและไม่ใช้คำใบ้</div>
         </div>
-        <div class="row"><button class="btn" data-act="back">กลับแผนผัง</button><button class="btn primary" data-act="go">รับงาน</button></div>
+        <div class="row"><button class="btn" data-act="back">${this.shift ? 'กลับกระดานเวร' : 'กลับแผนผัง'}</button><button class="btn primary" data-act="go">รับงาน</button></div>
       </section>`);
     this.bindCommon();
-    this.root.querySelector('[data-act="back"]').addEventListener('click', () => this.map());
+    this.root.querySelector('[data-act="back"]').addEventListener('click', () => (this.shift ? this.shiftBoard() : this.map()));
     this.root.querySelector('[data-act="go"]').addEventListener('click', () => this.play(job));
   }
 
@@ -263,7 +289,10 @@ export class Screens {
       marks: {},
       three: !!this.world,
       sound: (k) => this.app.sound(k),
-      hooks: { partReplaced: (id) => { if (this.world) this.world.flashPart(id); G.marks[id] = 'ok'; } },
+      hooks: {
+        partReplaced: (id) => { if (this.world) this.world.flashPart(id); G.marks[id] = 'ok'; },
+        rackMarked: () => { if (this.world) this.world.markRack(this.rackState()); },
+      },
     };
     this.G = G;
     this.current = () => this.drawPlay();
@@ -272,8 +301,10 @@ export class Screens {
     if (this.world) {
       this.world.setLabels({});
       this.world.setupJob(job, place, E.babyAt(job, 0));
-      this.moving(place === 'shop' ? 'ไปที่โต๊ะช่าง…' : `กำลังเดินไป${DEPARTMENTS[job.dept].name}…`);
-      await this.world.goToDevice();
+      const first = job.steps[0].type;
+      this.moving(first === 'pick' ? 'ไปที่ชั้นเครื่องสำรอง…' : place === 'shop' ? 'ไปที่โต๊ะช่าง…' : `กำลังเดินไป${DEPARTMENTS[job.dept].name}…`);
+      if (first === 'pick') { this.world.showRack(job.device, job.steps[0].options.length); await this.world.goToRack(); }
+      else await this.world.goToDevice();
       if (this.G !== G) return;
     }
     G.started = Date.now();
@@ -307,9 +338,19 @@ export class Screens {
     w.setBaby(E.babyAt(job, run.step));
     w.setMarks(this.G.marks);
     const place = E.placeAt(job, run.step);
+    if (st.type !== 'unbox') w.hideCarton();
     if (st.type === 'measure') {
       w.showInstrument(st.instrument, st.value, st.unit, instrumentName(st.instrument));
       w.focusMeasure();
+    } else if (st.type === 'unbox') {
+      w.hideInstrument();
+      w.showCarton();
+      w.focusBench();
+    } else if (st.type === 'pick') {
+      w.hideInstrument();
+      if (!w.rack) w.showRack(job.device, st.options.length);
+      w.markRack(this.rackState());
+      w.focusRack();
     } else {
       w.hideInstrument();
       if (st.type === 'inspect' || st.type === 'parts') w.focusDevice();
@@ -339,13 +380,26 @@ export class Screens {
     this.tick();
     this.root.querySelector('[data-act="quit"]').addEventListener('click', () => this.modal(
       `<h2>ออกจากงานนี้?</h2><p>งานนี้จะไม่ถูกบันทึกผล</p><div class="row"><button class="btn" data-m="no">ทำต่อ</button><button class="btn danger" data-m="yes">ออก</button></div>`,
-      (m) => { if (m === 'yes') { this.G = null; this.stopTimer(); this.map(); } }));
+      (m) => { if (m === 'yes') { this.G = null; this.stopTimer(); if (this.shift) this.shiftBoard(); else this.map(); } }));
     const h = this.root.querySelector('[data-act="hint"]');
     if (h) h.addEventListener('click', () => { this.G.showHint[run.step] = true; E.useHint(run); this.drawPlay(false); });
     const n = this.root.querySelector('[data-act="next"]');
     if (n) n.addEventListener('click', () => this.next());
     const fb = this.root.querySelector('.fb');
     if (fb && fb.scrollIntoView) fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  rackState() {
+    const { job, run } = this.G;
+    const st = E.currentStep(run, job);
+    if (!st || st.type !== 'pick') return [];
+    return st.options.map((o, i) => (run.tried[`${run.step}:${i}`] ? (o.ok ? 'ok' : 'fault') : null));
+  }
+
+  onRackTap(i) {
+    if (this.screen !== 'play' || !this.G || this.busy) return;
+    const btn = this.root.querySelector(`.pickcard[data-opt="${i}"]`);
+    if (btn && !btn.disabled) btn.click();
   }
 
   onPartTap(id) {
@@ -362,9 +416,19 @@ export class Screens {
     const { job, run } = G;
     G.feedback = null;
     const before = E.placeAt(job, run.step);
+    const wasPick = E.currentStep(run, job).type === 'pick';
     const r = E.advance(run, job);
     if (this.app.save.settings.teacher && !run.finished) { G.showHint[run.step] = true; E.useHint(run); }
     if (r === 'done') return this.result();
+    if (wasPick && this.world && E.currentStep(run, job).type !== 'pick') {
+      // เลือกเครื่องสำรองแล้ว ถือเครื่องกลับไปที่โต๊ะช่าง (ไม่นับเวลาระหว่างเดิน)
+      this.busy = true;
+      const t0 = Date.now();
+      this.moving('นำเครื่องที่เลือกไปที่โต๊ะช่าง…');
+      await this.world.backToDevice();
+      if (this.G) this.G.started += Date.now() - t0;
+      this.busy = false;
+    }
     if (r === 'event') return this.event();
     await this.moveIfNeeded(before);
     if (this.G !== G) return;
@@ -378,7 +442,7 @@ export class Screens {
     if (before === after || !this.world) return;
     this.busy = true;
     const t0 = Date.now();
-    this.moving(job.device === 'incubator' ? 'กำลังเข็นตู้อบกลับห้องช่าง…' : 'กำลังนำเครื่องกลับห้องช่าง…');
+    this.moving(job.device === 'incubator' ? 'กำลังเข็นตู้อบกลับห้องช่าง…' : isFloorDevice(job.device) ? 'กำลังเข็นเครื่องกลับห้องช่าง…' : 'กำลังนำเครื่องกลับห้องช่าง…');
     this.world.hideInstrument();
     await this.world.carryToShop();
     if (this.G) this.G.started += Date.now() - t0;
@@ -412,10 +476,16 @@ export class Screens {
     this.stopTimer();
     const { job, run } = this.G;
     const s = this.app.save;
-    const before = E.isLevelUnlocked(s, 2);
+    const before = LEVELS.filter((l) => E.isLevelUnlocked(s, l.level)).map((l) => l.level);
+    const shiftBefore = E.isShiftUnlocked(s);
     const { stars: st, reward } = E.finishRun(s, run, job, this.elapsed());
+    if (this.shift && this.shift.active === job.id) { E.shiftRecord(this.shift, job.id, st.count); this.shift.active = null; }
     this.app.persist();
-    const unlockedNow = !before && E.isLevelUnlocked(s, 2);
+    const opened = LEVELS.filter((l) => E.isLevelUnlocked(s, l.level) && !before.includes(l.level));
+    const unlockedNow = [
+      ...opened.map((l) => `เปิดด่าน ${l.level} แล้ว: ${l.name.replace(/^ด่าน \d+ /, '')}`),
+      ...(!shiftBefore && E.isShiftUnlocked(s) ? ['เปิดโหมดเวรแล้ว เลือกได้ที่หน้าแรก'] : []),
+    ];
     this.app.sound(st.count === 3 ? 'win' : 'ok');
     this.screen = 'result';
     if (this.world) { this.world.hideInstrument(); this.world.focusRoom(E.placeAt(job, job.steps.length - 1) === 'shop' ? 'shop' : job.dept); }
@@ -438,15 +508,114 @@ export class Screens {
         <div><b>${money(reward.pay)}</b><span>ค่าตอบแทน</span></div>
         <div><b>${reward.rep >= 0 ? '+' : ''}${reward.rep}</b><span>ชื่อเสียง</span></div>
         <div><b>${money(reward.partsCost)}</b><span>ค่าอะไหล่ของโรงพยาบาล</span></div>
+        <div><b>${reward.sat >= 0 ? '+' : ''}${reward.sat}</b><span>ความพึงพอใจของ${esc(DEPARTMENTS[job.dept].short)} (เป็น ${reward.satNow})</span></div>
       </div>
-      ${unlockedNow ? '<div class="unlock">เปิดด่าน 2 แล้ว: งานใน ICU และ NICU</div>' : ''}
+      <div class="budget ${reward.overBudget ? 'over' : ''}"><div class="bt">งบอะไหล่ของด่าน ${job.level}: ใช้ไป ${money(reward.spent)} จาก ${money(reward.budget)}${reward.overBudget ? ' · เกินงบ แผนกพอใจลดลงและเสียชื่อเสียง' : ''}</div><div class="bar"><i style="width:${Math.min(100, Math.round((reward.spent / reward.budget) * 100))}%"></i></div></div>
+      ${unlockedNow.map((t) => `<div class="unlock">${esc(t)}</div>`).join('')}
       ${run.mistakeLog.length ? `<section class="card"><h2>สิ่งที่ควรระวัง</h2><ul class="mlist">${run.mistakeLog.map((m) => `<li class="${m.safety ? 'red' : ''}">${m.safety ? 'ความปลอดภัย: ' : ''}${esc(m.text)}</li>`).join('')}</ul></section>` : ''}
       <section class="card"><h2>สิ่งที่ได้เรียนในงานนี้</h2><ul>${job.learn.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>
-      <div class="row"><button class="btn" data-act="again">ทำงานนี้อีกครั้ง</button><button class="btn primary" data-act="map">กลับแผนผัง</button></div>
+      ${this.shift
+        ? `<div class="row"><button class="btn primary" data-act="board">${E.shiftRemaining(this.shift).length ? 'กลับกระดานเวร เลือกงานถัดไป' : 'ดูสรุปเวร'}</button></div>`
+        : `<div class="row"><button class="btn" data-act="again">ทำงานนี้อีกครั้ง</button><button class="btn primary" data-act="map">กลับแผนผัง</button></div>`}
     </section>`);
     this.bindCommon();
-    this.root.querySelector('[data-act="again"]').addEventListener('click', () => this.brief(job));
-    this.root.querySelector('[data-act="map"]').addEventListener('click', () => this.map());
+    const ag = this.root.querySelector('[data-act="again"]');
+    if (ag) ag.addEventListener('click', () => this.brief(job));
+    const mp = this.root.querySelector('[data-act="map"]');
+    if (mp) mp.addEventListener('click', () => this.map());
+    const bd = this.root.querySelector('[data-act="board"]');
+    if (bd) bd.addEventListener('click', () => this.shiftBoard());
+  }
+
+  // ---------------- โหมดเวร ----------------
+  shiftStart() {
+    this.shift = E.createShift(this.app.save);
+    this.shiftBoard();
+  }
+
+  shiftBoard() {
+    this.stopTimer();
+    const sh = this.shift;
+    if (!sh) return this.home();
+    const left = E.shiftRemaining(sh);
+    if (!left.length) return this.shiftEnd();
+    this.screen = 'shift';
+    this.current = () => this.shiftBoard();
+    if (this.world) {
+      this.world.setupIdle();
+      const info = { shop: { name: 'ห้องช่าง', color: '#5b7480' } };
+      for (const d of Object.values(DEPARTMENTS)) {
+        const n = left.filter((id) => E.jobById(id).dept === d.id).length;
+        info[d.id] = { name: d.name, short: d.short, color: d.color, count: n };
+      }
+      this.world.setLabels(info);
+      this.world.overview();
+    }
+    const active = sh.active ? E.jobById(sh.active) : null;
+    this.setScreen(`${this.topbar()}
+      <section class="sheet mapsheet">
+        <div class="grab"></div>
+        <h2 class="lvname">กระดานเวร: เหลือ ${left.length} จาก ${sh.jobs.length} งาน</h2>
+        <p class="small">ใบงานเข้ามาพร้อมกัน อ่านอาการแล้วเลือกงานที่ควรทำก่อน งานที่มีผู้ป่วยรออยู่ควรได้ทำก่อนงานตามแผน</p>
+        <div class="shiftscore">จัดลำดับถูก ${sh.points} จาก ${sh.picks.length} ครั้ง</div>
+        ${active ? `<div class="unlock">งานที่เลือกไว้: ${esc(active.title)} <button class="btn primary" data-act="resume">ทำต่อ</button></div>` : ''}
+        <div class="tickets">
+          ${left.map((id) => {
+            const j = E.jobById(id);
+            const d = DEPARTMENTS[j.dept];
+            return `<button class="ticket shiftticket" data-sjob="${j.id}" ${active ? 'disabled' : ''} style="--dc:${d.color}">
+              <div class="tk-ic">${deviceIcon(j.device)}</div>
+              <div class="tk-tx"><div class="tk-d">${d.short} · ${esc(DEVICES[j.device].name)}</div>
+                <div class="tk-t">${esc(j.title)}</div>
+                <div class="tk-s">${esc(j.symptom)}</div></div>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="row"><button class="btn" data-act="endshift">เลิกเวรนี้</button></div>
+      </section>`);
+    this.bindCommon();
+    this.root.querySelectorAll('[data-sjob]').forEach((b) => b.addEventListener('click', () => {
+      const job = E.jobById(b.dataset.sjob);
+      const r = E.shiftPick(sh, job.id);
+      if (!r) return;
+      sh.active = job.id;
+      this.app.sound(r.ok ? 'ok' : 'bad');
+      const best = r.best.map((id) => E.jobById(id));
+      this.modal(r.ok
+        ? `<h2>จัดลำดับถูก</h2><p>${esc(job.title)} เป็นงานที่เร่งด่วนที่สุดที่เหลืออยู่ (${esc(E.PRIORITY_NAME[job.priority])})</p><div class="row"><button class="btn primary" data-m="ok">อ่านใบงาน</button></div>`
+        : `<h2>ยังมีงานที่ด่วนกว่า</h2><p>งานนี้: ${esc(E.PRIORITY_NAME[job.priority])}</p><p>ควรทำก่อน: ${best.map((x) => `${esc(x.title)} (${esc(E.PRIORITY_NAME[x.priority])})`).join(', ')}</p><p class="small">ครั้งนี้ทำงานที่เลือกไปก่อนได้ แต่ไม่ได้คะแนนจัดลำดับ</p><div class="row"><button class="btn primary" data-m="ok">อ่านใบงาน</button></div>`,
+      () => this.brief(job), true);
+    }));
+    const rs = this.root.querySelector('[data-act="resume"]');
+    if (rs) rs.addEventListener('click', () => this.brief(active));
+    this.root.querySelector('[data-act="endshift"]').addEventListener('click', () => this.modal(
+      `<h2>เลิกเวรนี้?</h2><p>งานที่ยังไม่ได้ทำจะไม่นับ และไม่ได้ชื่อเสียงจากการจัดลำดับ</p><div class="row"><button class="btn" data-m="no">ทำต่อ</button><button class="btn danger" data-m="yes">เลิกเวร</button></div>`,
+      (m) => { if (m === 'yes') { this.shift = null; this.home(); } }));
+  }
+
+  shiftEnd() {
+    const sh = this.shift;
+    const r = E.shiftFinish(this.app.save, sh);
+    this.app.persist();
+    this.shift = null;
+    this.screen = 'shiftend';
+    this.current = () => this.home();
+    this.app.sound(r.points === r.max ? 'win' : 'ok');
+    if (this.world) { this.world.setupIdle(); this.world.setLabels({}); this.world.focusRoom('shop'); }
+    this.setScreen(`${this.topbar()}<section class="sheet result">
+      <div class="grab"></div>
+      <h1>จบเวร</h1>
+      <div class="sum">
+        <div><b>${r.points}/${r.max}</b><span>จัดลำดับงานถูก</span></div>
+        <div><b>${r.stars}</b><span>ดาวที่ได้ในเวรนี้</span></div>
+        <div><b>+${r.rep}</b><span>ชื่อเสียงจากการจัดลำดับ</span></div>
+      </div>
+      <section class="card"><h2>ลำดับที่คุณเลือก</h2><ol>${sh.picks.map((p) => { const j = E.jobById(p.jobId); return `<li class="${p.ok ? '' : 'red'}">${esc(j.title)} · ${esc(E.PRIORITY_NAME[j.priority])} ${p.ok ? '✓' : '✗'}</li>`; }).join('')}</ol></section>
+      <p class="small">หลักคิด: งานที่ผู้ป่วยกำลังรอหรือกระทบการรักษาทันทีมาก่อน งานที่ควรทำในเวรรองลงมา งานตามแผน เช่น ตรวจรับหรือ PM ทำทีหลังได้</p>
+      <div class="row"><button class="btn" data-act="home">หน้าแรก</button><button class="btn primary" data-act="again">เริ่มเวรใหม่</button></div>
+    </section>`);
+    this.bindCommon();
+    this.root.querySelector('[data-act="again"]').addEventListener('click', () => this.shiftStart());
   }
 
   // ---------------- สมุดบันทึกงาน ----------------
@@ -477,10 +646,13 @@ export class Screens {
       <ol>
         <li>เลือกงานจากแผนผังโรงพยาบาล แต่ละงานมาจากแผนกจริงในโรงพยาบาล แตะห้องบนแผนผังเพื่อดูเฉพาะงานของห้องนั้น</li>
         <li>อ่านใบแจ้งงาน แล้วกดรับงาน ตัวช่างจะเดินไปที่เครื่องเอง</li>
-        <li>ทำทีละขั้น มี 5 แบบ: ตัดสินใจ, ตรวจชิ้นส่วนของเครื่อง, เรียงขั้นตอน, อ่านค่าจากเครื่องวัดแล้วตัดสินผ่านหรือไม่ผ่าน, และเลือกอะไหล่</li>
+        <li>ทำทีละขั้น มี 8 แบบ: ตัดสินใจ, ตรวจชิ้นส่วนของเครื่อง, เรียงขั้นตอน, อ่านค่าจากเครื่องวัดแล้วตัดสินผ่านหรือไม่ผ่าน, เลือกอะไหล่, แกะกล่องตรวจของ, กรอกทะเบียนหรือบันทึก, และเลือกเครื่องสำรองจากชั้น</li>
+        <li>บางขั้นเป็นคำถามจากพยาบาลระหว่างอบรม ให้เลือกคำตอบที่ถูกและปลอดภัย</li>
         <li>ตอนตรวจเครื่อง ลากนิ้วเพื่อหมุนเครื่อง ถ่างนิ้วเพื่อซูม บางชิ้นอยู่ด้านหลังเครื่อง เช่น แบตเตอรี่</li>
         <li>ระหว่างทำงานอาจมีเหตุการณ์ด่วน ให้ตัดสินใจโดยคิดถึงผู้ป่วยก่อน</li>
-        <li>ได้ดาวสูงสุด 3 ดวงต่องาน ดาวรวม 8 ดวงเปิดด่าน 2</li>
+        <li>ได้ดาวสูงสุด 3 ดวงต่องาน ดาวรวม ${LEVELS.slice(1).map((l) => `${l.unlockStars} ดวงเปิดด่าน ${l.level}`).join(', ')}</li>
+        <li>แต่ละด่านมีงบอะไหล่ เลือกอะไหล่ผิดก็เสียเงิน ถ้าใช้เกินงบหรือส่งเครื่องคืนช้า แผนกจะพอใจลดลง</li>
+        <li>ผ่านด่าน 2 แล้วจะเปิดโหมดเวร ใบงานเข้ามาพร้อมกัน ${E.SHIFT_SIZE} ใบ ต้องเลือกทำงานที่เร่งด่วนที่สุดก่อน</li>
       </ol>
       <h2>ความผิดพลาดด้านความปลอดภัย</h2>
       <p>เช่น ถอดเครื่องที่ผู้ป่วยกำลังใช้โดยไม่มีเครื่องสำรอง ปิดสัญญาณเตือน หรือตัดสินว่าผ่านทั้งที่เครื่องไม่ผ่าน จะเสียดาวความปลอดภัยและชื่อเสียง</p>

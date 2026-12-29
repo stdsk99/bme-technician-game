@@ -1,4 +1,4 @@
-// ผังโรงพยาบาล 3 มิติ (หน่วยเป็นเมตร): ห้องช่างด้านบน ทางเดินแนวนอนและแนวตั้ง 4 แผนกสองฝั่ง
+// ผังโรงพยาบาล 3 มิติ (หน่วยเป็นเมตร): ห้องช่างด้านบน ทางเดินแนวนอนและแนวตั้ง แผนกสองฝั่ง 3 แถว
 // ไฟล์นี้ไม่ใช้ Three.js จึงทดสอบแยกได้
 
 export const ROOMS = {
@@ -7,7 +7,23 @@ export const ROOMS = {
   nicu: { x: 5, z: 0, w: 8, d: 6 },
   er:   { x: -5, z: 8, w: 8, d: 6 },
   icu:  { x: 5, z: 8, w: 8, d: 6 },
+  or:   { x: -5, z: 16, w: 8, d: 6 },
+  lr:   { x: 5, z: 16, w: 8, d: 6 },
 };
+
+export const WARDS = Object.keys(ROOMS).filter((k) => k !== 'shop');
+
+// ขอบเขตของอาคารทั้งหมด (ใช้วางพื้นและตั้งกล้องมุมกว้าง)
+export const SITE = { x: 0, z: 3.5, w: 19, d: 33 };
+
+// เครื่องแต่ละชนิดวางอย่างไร: bench = วางบนโต๊ะช่างได้, bed = ตั้งแทนเตียง (ตู้อบเด็ก)
+// เครื่องที่ไม่ใช่ bench เป็นเครื่องตั้งพื้น ต้องเข็นไปมา
+export const DEVICE_PLACE = {
+  pump: { bench: true }, monitor: { bench: true }, syringe: { bench: true }, defib: { bench: true }, suction: { bench: true },
+  incubator: { bench: false, bed: true }, o2conc: { bench: false }, photo: { bench: false },
+};
+export const isFloorDevice = (id) => !(DEVICE_PLACE[id] || { bench: true }).bench;
+export const isBedDevice = (id) => !!(DEVICE_PLACE[id] || {}).bed;
 
 export const CORRIDOR_Z = -4.5; // ทางเดินแนวนอนหน้าห้องช่าง
 export const SHOP_DOOR = { x: 0, z: -6 };
@@ -37,6 +53,9 @@ export const SHOP_STAND = { x: 3, z: -9.4 }; // ช่างยืนหน้�
 export const SHOP_IDLE = { x: -2.5, z: -8.6 };
 export const SHOP_BIG = { x: -0.6, z: -10.6 };      // จุดวางเครื่องใหญ่ (ตู้อบ) ในห้องช่าง
 export const SHOP_BIG_STAND = { x: -0.6, z: -9.4 };
+// ชั้นวางเครื่องสำรองที่พร้อมให้ยืม (ใช้ในแบบฝึกเลือกเครื่องสำรอง)
+export const RACK = { x: -4.4, z: -8.2, top: 0.8 };
+export const RACK_STAND = { x: -4.4, z: -7.1 };
 
 // เส้นทางเดินจากจุด a ไป b ผ่านทางเดิน (คืนรายการจุด)
 export function pathBetween(from, to) {

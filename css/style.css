@@ -237,3 +237,45 @@ body:not(.three) .fold { display: none; }
 body.three .sheet.folded { max-height: 132px !important; overflow: hidden; }
 body.three .sheet.folded .step .prompt { margin-bottom: 0; }
 @media (min-width: 900px) { body.three .sheet.folded { max-height: none !important; overflow-y: auto; } body.three .fold { display: none; } }
+
+/* ---------------- รอบ 2 ---------------- */
+.center { text-align: center; }
+.btn.shiftbtn { background: #fff6e0; border-color: #f2c94c; color: #6b4b00; font-size: 1.05rem; }
+.who { display: inline-block; font-size: .8rem; font-weight: 700; color: var(--pri2); background: #e3f3f4; border-radius: 99px; padding: 2px 10px; margin-bottom: 4px; }
+/* เลือกเครื่องสำรอง */
+.pickcards { grid-template-columns: 1fr; }
+.opt.pickcard { flex-direction: column; align-items: flex-start; gap: 4px; }
+.pickcard ul { margin: 0; padding-left: 18px; font-size: .88rem; color: var(--muted); }
+@media (min-width: 560px) { .pickcards { grid-template-columns: repeat(3, 1fr); } }
+/* แกะกล่อง */
+.boxlist { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.boxitem { font: inherit; text-align: left; display: flex; flex-direction: column; gap: 2px; background: #fbf6ee; border: 2px solid #e8d9c0; border-radius: 12px; padding: 10px; min-height: 56px; cursor: pointer; color: inherit; }
+.boxitem .bi-t { font-weight: 600; font-size: .92rem; }
+.boxitem .bi-n { font-size: .8rem; color: var(--muted); }
+.boxitem.bad { border-color: var(--danger); background: #fdeeee; } .boxitem.bad .bi-n { color: var(--danger); }
+.boxitem.good { border-color: var(--ok); background: #e9f7ef; }
+.boxitem:disabled { cursor: default; }
+/* แบบฟอร์ม */
+.formsheet { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; }
+.ffield { border-bottom: 1px dashed var(--line); padding: 8px 0; } .ffield:last-child { border-bottom: 0; }
+.ffield .fl { font-size: .82rem; color: var(--muted); font-weight: 600; }
+.ffield .fv { color: var(--ok); font-weight: 600; }
+.fopts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.fopt { font: inherit; font-size: .88rem; text-align: left; border: 1px solid var(--line); background: #f6fafb; border-radius: 10px; padding: 7px 10px; cursor: pointer; color: inherit; }
+.fopt.wrong { border-color: var(--danger); color: var(--danger); text-decoration: line-through; opacity: .7; }
+/* งบอะไหล่และความพึงพอใจ */
+.budget { margin: 8px 0; font-size: .85rem; }
+.budget .bt { color: var(--muted); }
+.bar { display: block; height: 8px; background: #e3ecee; border-radius: 99px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--pri); border-radius: 99px; }
+.budget.over .bt { color: var(--danger); font-weight: 600; } .budget.over .bar i { background: var(--danger); }
+.satlist { margin: 6px 0 10px; font-size: .88rem; }
+.satlist summary { cursor: pointer; color: var(--pri2); font-weight: 600; }
+.satlist ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.satlist li { display: grid; grid-template-columns: 1fr 90px 30px; gap: 8px; align-items: center; }
+.satlist li .bar i { background: var(--dc); }
+.satlist li b { text-align: right; }
+.sum { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+/* โหมดเวร */
+.shiftscore { font-size: .9rem; font-weight: 600; color: var(--pri2); margin: 4px 0 8px; }
+.shiftticket .tk-s { color: var(--ink); font-size: .85rem; }

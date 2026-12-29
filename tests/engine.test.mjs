@@ -10,7 +10,9 @@ import { PART_IDS } from '../js/ui/art.js';
 function playPerfect(run, job) {
   for (;;) {
     const st = E.currentStep(run, job);
-    if (st.type === 'choice' || st.type === 'parts') E.answerOption(run, job, st.options.findIndex((o) => o.ok));
+    if (st.type === 'choice' || st.type === 'parts' || st.type === 'pick') E.answerOption(run, job, st.options.findIndex((o) => o.ok));
+    else if (st.type === 'unbox') for (const x of st.items.filter((i) => i.bad)) E.unboxTap(run, job, x.id);
+    else if (st.type === 'form') st.fields.forEach((f, i) => E.formAnswer(run, job, i, f.answer));
     else if (st.type === 'inspect') for (const p of st.need) E.inspectPart(run, job, p);
     else if (st.type === 'order') for (const it of st.items) E.orderTap(run, job, it);
     else if (st.type === 'measure') E.answerMeasure(run, job, st.pass);
@@ -22,9 +24,8 @@ function playPerfect(run, job) {
 
 test('ข้อมูลงาน เครื่อง แผนก และเหตุการณ์ถูกต้องครบ', () => {
   assert.deepEqual(E.validateData(), []);
-  assert.equal(JOBS.length, 10);
-  assert.equal(JOBS.filter((j) => j.level === 1).length, 5);
-  assert.equal(JOBS.filter((j) => j.level === 2).length, 5);
+  assert.equal(JOBS.length, 20);
+  for (const L of [1, 2, 3, 4]) assert.equal(JOBS.filter((j) => j.level === L).length, 5, `ด่าน ${L}`);
 });
 
 test('ชิ้นส่วนในข้อมูลเครื่องตรงกับชิ้นส่วนที่วาดในภาพ', () => {
@@ -42,8 +43,10 @@ test('ทำถูกทุกขั้นได้ 3 ดาวและค่�
     assert.equal(stars.count, 3, job.id);
     assert.equal(reward.pay, job.pay, job.id);
   }
-  assert.equal(E.totalStars(save), 30);
-  assert.equal(save.log.length, 10);
+  assert.equal(E.totalStars(save), 60);
+  assert.equal(save.log.length, 20);
+  // ทำถูกทุกงาน ไม่เกินงบอะไหล่ของด่านใด
+  for (const L of LEVELS) assert.ok(E.spentFor(save, L.level) <= E.budgetFor(L.level), `ด่าน ${L.level}`);
 });
 
 test('ตอบผิดด้านความปลอดภัยเสียดาวความปลอดภัย และตัวเลือกเดิมนับครั้งเดียว', () => {
@@ -180,4 +183,109 @@ test('ตำแหน่งตามชื่อเสียง', () => {
   assert.equal(E.rankFor(0).name, 'ช่างฝึกหัด ขั้นต้น');
   assert.equal(E.rankFor(40).name, 'ช่างฝึกหัด ขั้นสูง');
   assert.equal(E.rankFor(100).next, null);
+});
+
+
+test('แกะกล่อง: ต้องหาของที่ขาดหรือเสียหายให้ครบ และแตะของปกติเสียเวลา', () => {
+  const job = E.jobById('j11');
+  const run = E.createRun(job, 'easy', () => 0.99);
+  const st = job.steps[0];
+  const good = st.items.find((x) => !x.bad);
+  const bad = st.items.filter((x) => x.bad);
+  assert.equal(E.unboxTap(run, job, good.id).bad, false);
+  E.unboxTap(run, job, good.id);
+  assert.equal(run.penalty, E.WRONG_INSPECT_PENALTY);
+  for (const x of bad) E.unboxTap(run, job, x.id);
+  assert.equal(run.stepDone, true);
+});
+
+test('แบบฟอร์ม: ช่องที่ตอบผิดนับผิด ช่องถูกล็อกไว้ ครบทุกช่องจึงผ่าน', () => {
+  const job = E.jobById('j11');
+  const run = E.createRun(job, 'easy', () => 0.99);
+  run.step = job.steps.findIndex((s) => s.type === 'form');
+  const st = job.steps[run.step];
+  const wrong = st.fields[0].answer === 0 ? 1 : 0;
+  assert.equal(E.formAnswer(run, job, 0, wrong).ok, false);
+  assert.equal(run.mistakes, 1);
+  assert.equal(E.formAnswer(run, job, 0, st.fields[0].answer).ok, true);
+  assert.equal(E.formAnswer(run, job, 0, wrong), null); // ล็อกแล้ว
+  st.fields.forEach((f, i) => { if (i) E.formAnswer(run, job, i, f.answer); });
+  assert.equal(run.stepDone, true);
+});
+
+test('เลือกเครื่องสำรองที่เลยรอบ PM ถือว่าผิดด้านความปลอดภัย', () => {
+  const job = E.jobById('j15');
+  const run = E.createRun(job, 'easy', () => 0.99);
+  const st = job.steps[0];
+  E.answerOption(run, job, st.options.findIndex((o) => !o.ok));
+  assert.equal(run.safety, 1);
+});
+
+test('เลือกอะไหล่ผิดเสียค่าอะไหล่ และใช้เกินงบทำให้แผนกพอใจลดลง', () => {
+  const save = E.newSave();
+  const job = E.jobById('j02');
+  const run = E.createRun(job, 'easy', () => 0.99);
+  const pi = job.steps.findIndex((s) => s.type === 'parts');
+  run.step = pi;
+  const st = job.steps[pi];
+  const costly = st.options.filter((o) => !o.ok).sort((a, b) => b.cost - a.cost)[0];
+  E.answerOption(run, job, st.options.indexOf(costly));
+  E.answerOption(run, job, st.options.findIndex((o) => o.ok));
+  assert.equal(run.partsCost, costly.cost + st.options.find((o) => o.ok).cost);
+  save.partsByJob.j01 = E.budgetFor(1); // ใช้งบไปเกือบหมดแล้ว
+  run.finished = true;
+  const { reward } = E.finishRun(save, run, job, 10);
+  assert.equal(reward.overBudget, true);
+  assert.ok(reward.sat < 4);
+  assert.equal(save.sat[job.dept], E.SAT_START + reward.sat);
+});
+
+test('ความพึงพอใจเพิ่มเมื่อทำงานได้ 3 ดาว และไม่เกิน 100', () => {
+  const save = E.newSave();
+  const job = E.jobById('j01');
+  save.sat[job.dept] = 98;
+  const run = E.createRun(job, 'normal', () => 0.99);
+  playPerfect(run, job);
+  E.finishRun(save, run, job, 10);
+  assert.equal(E.satOf(save, job.dept), 100);
+  assert.equal(E.satOf(save, 'or'), E.SAT_START);
+});
+
+test('โหมดเวร: เปิดหลังผ่านด่าน 2 สุ่มงานความเร่งด่วนต่างกัน และให้คะแนนการจัดลำดับ', () => {
+  const save = E.newSave();
+  assert.equal(E.isShiftUnlocked(save), false);
+  for (const j of JOBS.filter((x) => x.level <= 2)) save.best[j.id] = 3;
+  assert.equal(E.isShiftUnlocked(save), true);
+  const sh = E.createShift(save, E.seededRng(3));
+  assert.equal(sh.jobs.length, E.SHIFT_SIZE);
+  assert.equal(new Set(sh.jobs).size, E.SHIFT_SIZE);
+  const ps = sh.jobs.map((id) => E.jobById(id).priority);
+  assert.ok(ps.includes(3) && ps.includes(1));
+  // เลือกงานด่วนน้อยที่สุดก่อน = ผิด
+  const low = sh.jobs.find((id) => E.jobById(id).priority === 1);
+  assert.equal(E.shiftPick(sh, low).ok, false);
+  E.shiftRecord(sh, low, 3);
+  // ที่เหลือเลือกตามความเร่งด่วน
+  while (E.shiftRemaining(sh).length) {
+    const left = E.shiftRemaining(sh).sort((a, b) => E.jobById(b).priority - E.jobById(a).priority);
+    assert.equal(E.shiftPick(sh, left[0]).ok, true);
+    E.shiftRecord(sh, left[0], 2);
+  }
+  const rep0 = save.rep;
+  const r = E.shiftFinish(save, sh);
+  assert.equal(r.points, E.SHIFT_SIZE - 1);
+  assert.equal(save.rep, rep0 + r.points);
+  assert.equal(save.shifts, 1);
+});
+
+test('ข้อมูลบันทึกเก่าของรอบ 1 เปิดได้ และค่าใหม่เริ่มต้นถูก', () => {
+  const old = JSON.stringify({ version: 1, money: 500, rep: 4, best: { j01: 3 }, log: [], settings: { difficulty: 'hard', teacher: false } });
+  const s = E.parseSave(old);
+  assert.equal(s.money, 500);
+  assert.deepEqual(s.sat, {});
+  assert.deepEqual(s.partsByJob, {});
+  assert.equal(s.shifts, 0);
+  const s2 = E.parseSave(JSON.stringify({ ...JSON.parse(old), sat: { er: 150, xx: 3 }, partsByJob: { j01: 900, zz: 1 } }));
+  assert.deepEqual(s2.sat, { er: 100 });
+  assert.deepEqual(s2.partsByJob, { j01: 900 });
 });

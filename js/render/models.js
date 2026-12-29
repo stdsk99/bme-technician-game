@@ -1,7 +1,7 @@
 // โมเดล 3 มิติทั้งหมดของเกม ปั้นจากรูปทรงพื้นฐานในโค้ด (ไม่ใช้ไฟล์โมเดลหรือภาพจากที่อื่น)
 // ชิ้นส่วนที่กดตรวจได้อยู่ใน Group ที่มี userData.part = รหัสชิ้นส่วน (ต้องตรงกับ js/data/devices.js)
-import * as THREE from '../../vendor/three.module.min.js?v=3';
-import { ROOMS, roomSpots, BENCH, SHOP_BIG } from './layout.js?v=3';
+import * as THREE from '../../vendor/three.module.min.js?v=4';
+import { ROOMS, WARDS, SITE, roomSpots, BENCH, SHOP_BIG, RACK } from './layout.js?v=4';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const cache = new Map();
@@ -195,10 +195,168 @@ export function buildIncubator({ baby = false } = {}) {
   return result(g, null, { center: V(0, 0.95, 0.05), radius: 0.8, kind: 'incubator', baby: babyG });
 }
 
-export function buildDevice(id, opts) {
+
+// ---------------- เครื่องกระตุกหัวใจ ----------------
+// ในแผนกวางบนรถฉุกเฉิน ในห้องช่างวางบนโต๊ะ
+export function buildDefib({ onBench = false } = {}) {
+  const g = new THREE.Group();
+  const base = onBench ? 0 : 0.92;
+  if (!onBench) {
+    // รถฉุกเฉินสีแดง มีลิ้นชัก
+    g.add(at(box(0.62, 0.86, 0.46, 0xc62f37), 0, 0.49, 0));
+    for (let i = 0; i < 4; i++) g.add(at(box(0.56, 0.17, 0.01, 0xe5484d), 0, 0.2 + i * 0.2, 0.235));
+    for (let i = 0; i < 4; i++) g.add(at(box(0.12, 0.02, 0.02, 0xdfe8ea), 0, 0.24 + i * 0.2, 0.245));
+    for (const x of [-0.26, 0.26]) for (const z of [-0.18, 0.18]) g.add(at(sph(0.035, 0x3b4b50), x, 0.035, z));
+    g.add(at(box(0.64, 0.02, 0.48, 0x8fa1a6), 0, 0.92, 0));
+  }
+  const Y = base + 0.12;
+  g.add(at(box(0.34, 0.22, 0.24, 0xf2f5f6), 0, Y, 0));
+  g.add(at(box(0.35, 0.025, 0.25, 0xf2b01e), 0, Y + 0.115, 0));
+  g.add(at(box(0.08, 0.04, 0.06, 0x3b4b50), 0, Y + 0.15, -0.02)); // ที่จับ
+  g.add(part('screen', at(box(0.15, 0.11, 0.006, 0x12303a, { emissive: 0x061a18 }), -0.07, Y + 0.03, 0.122),
+    at(box(0.12, 0.006, 0.002, 0x7ff0c4, { emissive: 0x3fbf8a }), -0.07, Y + 0.04, 0.126)));
+  const knob = at(cyl(0.032, 0.032, 0.022, 0xdfe8ea, 18), 0.1, Y + 0.05, 0.123); knob.rotation.x = Math.PI / 2;
+  g.add(part('energyknob', knob, at(box(0.005, 0.024, 0.004, 0x3d5a62), 0.1, Y + 0.062, 0.136)));
+  g.add(part('chargebtn', at(box(0.04, 0.025, 0.012, 0xf2c94c), 0.08, Y - 0.04, 0.124), at(box(0.04, 0.025, 0.012, 0xe5484d), 0.135, Y - 0.04, 0.124)));
+  g.add(part('readylight', at(sph(0.014, 0x46a758, { emissive: 0x0f3d1c }), 0.14, Y + 0.09, 0.11)));
+  g.add(part('printer', at(box(0.14, 0.03, 0.014, 0x5b6f75), -0.07, Y - 0.07, 0.124), at(box(0.1, 0.004, 0.03, 0xffffff), -0.07, Y - 0.085, 0.14)));
+  // แผ่นติดหน้าอกวางด้านข้าง และสายต่อ
+  const px = 0.32, pz = 0.05;
+  g.add(part('pads', at(box(0.13, 0.015, 0.16, 0x6c8ebf), px, base + 0.01, pz - 0.05), at(box(0.13, 0.015, 0.16, 0x6c8ebf), px, base + 0.03, pz + 0.07)));
+  g.add(part('padcable', tube([V(0.17, Y - 0.04, 0.05), V(0.22, Y - 0.08, 0.08), V(px - 0.05, base + 0.04, pz)], 0.006, 0x2f3b40)));
+  g.add(part('battery', at(box(0.16, 0.1, 0.012, 0x7fbf72), 0, Y - 0.01, -0.124)));
+  const cordEnd = onBench ? V(-0.4, 0.0, -0.3) : V(-0.3, 0.03, -0.45);
+  g.add(part('powercord', tube([V(-0.1, Y - 0.06, -0.122), V(-0.18, Y - 0.1, -0.18), V(cordEnd.x, Math.max(cordEnd.y, Y - 0.4), -0.3), cordEnd], 0.007, 0x2f3b40), at(box(0.04, 0.03, 0.05, 0x2f3b40), cordEnd.x, cordEnd.y + 0.015, cordEnd.z)));
+  return result(g, null, { center: V(0.06, Y - 0.02, 0.05), radius: 0.36, kind: 'defib' });
+}
+
+// ---------------- เครื่องดูดเสมหะ ----------------
+export function buildSuction({ onBench = false } = {}) {
+  const g = new THREE.Group();
+  const base = onBench ? 0 : 0.5;
+  if (!onBench) {
+    g.add(at(box(0.44, 0.04, 0.36, 0x8fa1a6), 0, 0.08, 0));
+    for (const x of [-0.18, 0.18]) for (const z of [-0.14, 0.14]) g.add(at(sph(0.035, 0x3b4b50), x, 0.035, z));
+    g.add(at(cyl(0.02, 0.02, 0.42, 0xb8c6ca), -0.15, 0.3, -0.1));
+    g.add(at(cyl(0.02, 0.02, 0.42, 0xb8c6ca), 0.15, 0.3, -0.1));
+  }
+  const bY = base + 0.09;
+  g.add(part('motor', at(box(0.36, 0.18, 0.26, 0xeef3f4), 0.04, bY, 0)));
+  const gauge = at(cyl(0.05, 0.05, 0.015, 0xffffff, 20), 0.0, bY + 0.02, 0.135); gauge.rotation.x = Math.PI / 2;
+  g.add(part('gauge', gauge, at(box(0.004, 0.04, 0.004, 0xc62f37), 0.01, bY + 0.035, 0.145)));
+  const reg = at(cyl(0.025, 0.025, 0.025, 0x3b4b50, 14), 0.13, bY + 0.02, 0.138); reg.rotation.x = Math.PI / 2;
+  g.add(part('regulator', reg));
+  // ขวดรองรับ ฝา และตัวกรอง
+  const cx = -0.24;
+  g.add(part('canister', at(cyl(0.075, 0.075, 0.24, 0xd6ecff, 18, { opacity: 0.55 }), cx, base + 0.12, 0.02), at(cyl(0.07, 0.07, 0.08, 0xe8d38a, 18, { opacity: 0.8 }), cx, base + 0.04, 0.02)));
+  g.add(part('lid', at(cyl(0.08, 0.08, 0.025, 0x5b6f75, 18), cx, base + 0.25, 0.02)));
+  g.add(part('filter', at(cyl(0.02, 0.02, 0.06, 0xeef2e4, 12), -0.12, bY + 0.12, 0.02)));
+  g.add(tube([V(cx + 0.03, base + 0.26, 0.02), V(-0.17, bY + 0.17, 0.02), V(-0.12, bY + 0.15, 0.02)], 0.006, 0x8cc8ec));
+  g.add(tube([V(-0.12, bY + 0.09, 0.02), V(-0.1, bY + 0.07, 0.04)], 0.006, 0x8cc8ec));
+  g.add(part('tubing', tube([V(cx - 0.03, base + 0.26, 0.04), V(cx - 0.08, base + 0.34, 0.12), V(cx - 0.05, base + 0.1, 0.24), V(cx + 0.1, onBench ? 0.01 : base - 0.2, 0.3)], 0.007, 0x8cc8ec)));
+  const cordEnd = onBench ? V(0.45, 0.0, -0.3) : V(0.35, 0.03, -0.4);
+  g.add(part('powercord', tube([V(0.14, bY - 0.04, -0.13), V(0.22, bY - 0.08, -0.2), V(cordEnd.x, Math.max(cordEnd.y, bY - 0.3), -0.3), cordEnd], 0.007, 0x2f3b40), at(box(0.04, 0.03, 0.05, 0x2f3b40), cordEnd.x, cordEnd.y + 0.015, cordEnd.z)));
+  return result(g, null, { center: V(-0.06, base + 0.13, 0.04), radius: 0.38, kind: 'suction' });
+}
+
+// ---------------- เครื่องผลิตออกซิเจน (ตั้งพื้น) ----------------
+export function buildO2conc() {
+  const g = new THREE.Group();
+  for (const x of [-0.14, 0.14]) for (const z of [-0.12, 0.12]) g.add(at(sph(0.03, 0x3b4b50), x, 0.03, z));
+  g.add(at(box(0.38, 0.62, 0.32, 0xeef3f4), 0, 0.37, 0));
+  g.add(at(box(0.39, 0.03, 0.33, 0x0e7c86), 0, 0.69, 0));
+  g.add(at(box(0.2, 0.03, 0.06, 0x3b4b50), 0, 0.72, -0.08)); // ที่จับ
+  g.add(part('display', at(box(0.14, 0.06, 0.006, 0x12303a, { emissive: 0x061a18 }), -0.06, 0.6, 0.162)));
+  g.add(part('switch', at(box(0.05, 0.04, 0.012, 0x46a758), 0.11, 0.6, 0.162)));
+  g.add(part('flowmeter', at(cyl(0.018, 0.018, 0.13, 0xd6ecff, 14, { opacity: 0.7 }), -0.1, 0.45, 0.175), at(sph(0.012, 0x2f6f9b), -0.1, 0.45, 0.175)));
+  g.add(part('humidifier', at(cyl(0.045, 0.045, 0.12, 0xd6ecff, 16, { opacity: 0.6 }), 0.07, 0.43, 0.21), at(cyl(0.04, 0.04, 0.07, 0x9ad0f0, 16, { opacity: 0.8 }), 0.07, 0.4, 0.21)));
+  g.add(part('cannula', tube([V(0.07, 0.5, 0.21), V(0.12, 0.6, 0.3), V(0.25, 0.7, 0.42), V(0.35, 0.62, 0.5), V(0.3, 0.55, 0.55)], 0.005, 0x8cc8ec)));
+  // แผ่นกรองอากาศด้านข้าง (+x) และช่องระบายด้านหลัง
+  g.add(part('intakefilter', at(box(0.012, 0.22, 0.2, 0xeef2e4), 0.196, 0.3, 0), at(box(0.004, 0.2, 0.004, 0xb9c49b), 0.203, 0.3, -0.05), at(box(0.004, 0.2, 0.004, 0xb9c49b), 0.203, 0.3, 0.05)));
+  const slats = []; for (let i = 0; i < 4; i++) slats.push(at(box(0.26, 0.02, 0.01, 0x5b6f75), 0, 0.22 + i * 0.06, -0.165));
+  g.add(part('vents', ...slats));
+  g.add(part('powercord', tube([V(-0.1, 0.15, -0.162), V(-0.18, 0.1, -0.24), V(-0.3, 0.03, -0.35)], 0.007, 0x2f3b40), at(box(0.04, 0.03, 0.05, 0x2f3b40), -0.3, 0.045, -0.35)));
+  return result(g, null, { center: V(0.03, 0.42, 0.06), radius: 0.48, kind: 'o2conc' });
+}
+
+// ---------------- เครื่องฉีดยาแบบกระบอก ----------------
+export function buildSyringe({ onBench = false } = {}) {
+  const g = new THREE.Group();
+  const Y = onBench ? 0.06 : 1.15;
+  if (!onBench) {
+    g.add(at(cyl(0.014, 0.014, 1.95, 0xb8c6ca), 0, 0.975, 0));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const leg = box(0.28, 0.025, 0.03, 0x8fa1a6); leg.position.set(Math.cos(a) * 0.14, 0.04, Math.sin(a) * 0.14); leg.rotation.y = -a; g.add(leg);
+      g.add(at(sph(0.02, 0x3b4b50), Math.cos(a) * 0.27, 0.02, Math.sin(a) * 0.27));
+    }
+  }
+  const bx = 0.19;
+  g.add(at(box(0.3, 0.1, 0.16, 0xf3f7f8), bx, Y, 0));
+  g.add(part('screen', at(box(0.1, 0.05, 0.006, 0x12303a, { emissive: 0x0a2a24 }), bx - 0.07, Y - 0.005, 0.082)));
+  const keys = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) keys.push(at(box(0.024, 0.018, 0.008, 0xdfe8ea), bx + 0.03 + c * 0.032, Y + 0.01 - r * 0.026, 0.083));
+  g.add(part('keypad', ...keys));
+  // กระบอกฉีดยาวางบนเครื่อง
+  const syr = at(cyl(0.018, 0.018, 0.16, 0xe8f4ff, 14, { opacity: 0.6 }), bx - 0.02, Y + 0.07, 0.03); syr.rotation.z = Math.PI / 2;
+  const tip = at(cyl(0.005, 0.005, 0.03, 0xe8f4ff, 8, { opacity: 0.7 }), bx - 0.115, Y + 0.07, 0.03); tip.rotation.z = Math.PI / 2;
+  g.add(part('syringe', syr, tip));
+  g.add(part('holder', at(box(0.04, 0.03, 0.05, 0x4fb3a9), bx - 0.03, Y + 0.095, 0.03)));
+  g.add(part('plunger', at(box(0.04, 0.05, 0.05, 0xc9d4d7), bx + 0.09, Y + 0.07, 0.03), at(box(0.06, 0.008, 0.008, 0xc9d4d7), bx + 0.05, Y + 0.07, 0.03)));
+  const lineEnd = onBench ? V(-0.12, 0.01, 0.18) : V(0.5, 0.72, 0.62);
+  g.add(part('line', tube([V(bx - 0.13, Y + 0.07, 0.03), V(bx - 0.2, Y + 0.02, 0.08), V((bx + lineEnd.x) / 2 - 0.1, (Y + lineEnd.y) / 2, (lineEnd.z) / 2 + 0.1), lineEnd], 0.004, 0x8cc8ec)));
+  if (!onBench) {
+    g.add(part('poleclamp', at(box(0.06, 0.07, 0.06, 0xc9d4d7), 0.01, Y, 0), at(cyl(0.015, 0.015, 0.05, 0x6f858c), -0.035, Y, 0)));
+    g.children[g.children.length - 1].children[1].rotation.z = Math.PI / 2;
+  } else g.add(part('poleclamp', at(box(0.04, 0.06, 0.05, 0xc9d4d7), bx - 0.17, Y, 0)));
+  g.add(part('battery', at(box(0.14, 0.06, 0.012, 0x7fbf72), bx, Y, -0.085)));
+  const cordEnd = onBench ? V(0.55, 0.0, -0.25) : V(0.4, 0.03, -0.35);
+  g.add(part('powercord', tube([V(bx + 0.08, Y - 0.03, -0.082), V(bx + 0.14, Y - 0.08, -0.12), V((bx + cordEnd.x) / 2, Math.max(cordEnd.y, Y - 0.3), -0.2), cordEnd], 0.007, 0x2f3b40), at(box(0.04, 0.03, 0.05, 0x2f3b40), cordEnd.x, cordEnd.y + 0.015, cordEnd.z)));
+  return result(g, null, { center: V(bx - 0.02, Y + 0.02, 0.03), radius: onBench ? 0.3 : 0.26, kind: 'syringe' });
+}
+
+// ---------------- เครื่องส่องไฟรักษาทารก (ตั้งพื้น) ----------------
+export function buildPhoto() {
+  const g = new THREE.Group();
+  g.add(part('stand', at(box(0.5, 0.05, 0.5, 0x8fa1a6), 0, 0.07, 0), ...[[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]].map(([x, z]) => at(sph(0.035, 0x3b4b50), x, 0.035, z))));
+  g.add(part('arm', at(cyl(0.025, 0.025, 1.4, 0xb8c6ca), 0, 0.8, -0.1), at(box(0.05, 0.05, 0.4, 0xb8c6ca), 0, 1.48, 0.08)));
+  g.add(part('hourmeter', at(box(0.1, 0.06, 0.03, 0x24434c), 0, 0.95, -0.07), at(box(0.07, 0.03, 0.004, 0x7ff0c4, { emissive: 0x2f8f6a }), 0, 0.955, -0.053)));
+  g.add(part('switch', at(box(0.1, 0.06, 0.03, 0xdfe8ea), 0, 0.85, -0.07), at(sph(0.012, 0x46a758, { emissive: 0x0f3d1c }), 0.03, 0.86, -0.05)));
+  g.add(part('lamphead', at(box(0.6, 0.09, 0.32, 0xf3f7f8), 0, 1.5, 0.35), at(box(0.61, 0.02, 0.33, 0x0e7c86), 0, 1.55, 0.35)));
+  const leds = []; for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) leds.push(at(sph(0.022, 0x79c6ff, { emissive: 0x1d4f8a }), -0.24 + i * 0.096, 1.45, 0.28 + j * 0.13));
+  g.add(part('leds', ...leds));
+  const fan = at(cyl(0.05, 0.05, 0.015, 0xe6ecee, 18), 0.18, 1.565, 0.35);
+  g.add(part('fan', fan, at(box(0.09, 0.004, 0.012, 0x3d5a62), 0.18, 1.575, 0.35)));
+  g.add(part('powercord', tube([V(0, 0.75, -0.13), V(-0.05, 0.4, -0.2), V(-0.15, 0.1, -0.3), V(-0.3, 0.03, -0.4)], 0.007, 0x2f3b40), at(box(0.04, 0.03, 0.05, 0x2f3b40), -0.3, 0.045, -0.4)));
+  return result(g, null, { center: V(0, 1.05, 0.15), radius: 0.8, kind: 'photo', viewPhi: 1.5 });
+}
+
+export function buildDevice(id, opts = {}) {
   if (id === 'pump') return buildPump(opts);
   if (id === 'monitor') return buildMonitor(opts);
+  if (id === 'defib') return buildDefib(opts);
+  if (id === 'suction') return buildSuction(opts);
+  if (id === 'o2conc') return buildO2conc(opts);
+  if (id === 'syringe') return buildSyringe(opts);
+  if (id === 'photo') return buildPhoto(opts);
   return buildIncubator(opts);
+}
+
+// กล่องเครื่องใหม่ที่เปิดแล้ว วางบนโต๊ะช่าง (ใช้ในแบบฝึกแกะกล่อง)
+export function buildCarton() {
+  const g = new THREE.Group();
+  const c = 0xc9a77c, w = 0.5, d = 0.4, h = 0.26;
+  g.add(at(box(w, 0.01, d, 0xb8935f), 0, 0.005, 0));
+  g.add(at(box(w, h, 0.012, c), 0, h / 2, -d / 2)); g.add(at(box(w, h, 0.012, c), 0, h / 2, d / 2));
+  g.add(at(box(0.012, h, d, c), -w / 2, h / 2, 0)); g.add(at(box(0.012, h, d, c), w / 2, h / 2, 0));
+  // ฝากล่องพับเปิด
+  const f1 = at(box(w, 0.01, 0.2, 0xd8b88c), 0, h + 0.07, -d / 2 - 0.07); f1.rotation.x = -0.9; g.add(f1);
+  const f2 = at(box(w, 0.01, 0.2, 0xd8b88c), 0, h + 0.07, d / 2 + 0.07); f2.rotation.x = 0.9; g.add(f2);
+  // ของในกล่อง
+  g.add(at(box(0.18, 0.04, 0.14, 0x6c8ebf), -0.1, 0.05, -0.08));
+  g.add(at(box(0.16, 0.08, 0.06, 0x7fbf72), 0.12, 0.06, -0.1));
+  g.add(at(box(0.2, 0.02, 0.26, 0xffffff), 0.1, 0.11, 0.06)); // คู่มือ
+  g.add(at(cyl(0.05, 0.05, 0.05, 0x2f3b40, 14), -0.12, 0.05, 0.1));
+  return g;
 }
 
 // ---------------- เครื่องวัด ----------------
@@ -310,7 +468,32 @@ function wallWithDoor(g, x1, z1, x2, z2, door, color) {
   else { wallSeg(g, x1, z1, x2, c - w / 2, color); wallSeg(g, x1, c + w / 2, x2, z2, color); }
 }
 
-const ROOM_FLOOR = { shop: 0xe9e4d8, ipd: 0xdfeefb, nicu: 0xfbe6f1, er: 0xfde4e4, icu: 0xece3f8 };
+const ROOM_FLOOR = { shop: 0xe9e4d8, ipd: 0xdfeefb, nicu: 0xfbe6f1, er: 0xfde4e4, icu: 0xece3f8, or: 0xdff5f1, lr: 0xfdf0dc };
+
+// เตียงผ่าตัดและโคมไฟผ่าตัด
+function buildORTable() {
+  const g = new THREE.Group();
+  g.add(at(cyl(0.12, 0.2, 0.7, 0x8fa1a6, 16), 0, 0.35, 0));
+  g.add(at(box(1.9, 0.1, 0.55, 0x2f6f9b), 0, 0.78, 0));
+  g.add(at(box(0.35, 0.06, 0.4, 0x2f6f9b), 0.75, 0.86, 0));
+  g.add(at(box(1.2, 0.12, 0.5, 0x7fd1a1), -0.15, 0.89, 0)); // ผ้าคลุมผู้ป่วย
+  g.add(at(sph(0.13, 0xf1c7a1), 0.75, 0.96, 0));
+  const lamp = new THREE.Group();
+  lamp.add(at(cyl(0.025, 0.025, 2.0, 0xb8c6ca), 0, 1.0, 0));
+  lamp.add(at(box(0.05, 0.05, 0.7, 0xb8c6ca), 0, 1.98, 0.35));
+  lamp.add(at(cyl(0.3, 0.22, 0.1, 0xf3f7f8, 20), 0, 1.92, 0.7));
+  lamp.add(at(cyl(0.2, 0.2, 0.01, 0xfff7d6, 20, { emissive: 0x6b5a20 }), 0, 1.865, 0.7));
+  lamp.position.set(0, 0, -0.8);
+  g.add(lamp);
+  return g;
+}
+function buildWarmer() {
+  const g = buildTable(0.8, 0.55, 0.85, 0xdfe8ea);
+  g.add(at(box(0.6, 0.04, 0.4, 0xcfe9f3), 0, 0.88, 0));
+  g.add(at(cyl(0.02, 0.02, 0.9, 0xb8c6ca), -0.38, 1.3, 0));
+  g.add(at(box(0.5, 0.06, 0.3, 0xf3f7f8), -0.15, 1.75, 0));
+  return g;
+}
 
 export function buildHospital(depts) {
   const g = new THREE.Group();
@@ -318,8 +501,8 @@ export function buildHospital(depts) {
   // พื้นรอบอาคาร
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xcfe8d8));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.userData.floor = true; g.add(ground);
-  const base = new THREE.Mesh(new THREE.PlaneGeometry(19, 24), mat(0xd9e3e5));
-  base.rotation.x = -Math.PI / 2; base.position.set(0, -0.015, -0.5); base.userData.floor = true; g.add(base);
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(SITE.w, SITE.d), mat(0xd9e3e5));
+  base.rotation.x = -Math.PI / 2; base.position.set(SITE.x, -0.015, SITE.z); base.userData.floor = true; g.add(base);
   // ห้อง
   for (const [id, r] of Object.entries(ROOMS)) {
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.05, r.d - 0.05), mat(ROOM_FLOOR[id] || 0xffffff));
@@ -343,13 +526,17 @@ export function buildHospital(depts) {
     }
   }
   // เฟอร์นิเจอร์ในแผนก
-  for (const id of ['ipd', 'nicu', 'er', 'icu']) {
+  for (const id of WARDS) {
     const sp = roomSpots(id);
     const s = Math.sign(ROOMS[id].x);
     for (const k of ['bed1', 'bed2']) {
       let obj;
-      if (id === 'nicu') { obj = buildIncubator({ baby: k === 'bed2' }).group; obj.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; obj.userData.slot = `${id}:${k}`; }
-      else { obj = buildBed(true); obj.rotation.y = s < 0 ? Math.PI : 0; obj.userData.slot = `${id}:${k}`; }
+      if (id === 'nicu') { obj = buildIncubator({ baby: k === 'bed2' }).group; obj.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; }
+      else if (id === 'or' && k === 'bed1') { obj = buildORTable(); obj.rotation.y = s < 0 ? Math.PI : 0; }
+      else if (id === 'or') { obj = buildTable(1.0, 0.5, 0.9, 0xc9d4d7); obj.add(at(box(0.7, 0.02, 0.35, 0x7fd1a1), 0, 0.91, 0)); }
+      else if (id === 'lr' && k === 'bed2') { obj = buildWarmer(); obj.rotation.y = s < 0 ? Math.PI : 0; }
+      else { obj = buildBed(true); obj.rotation.y = s < 0 ? Math.PI : 0; }
+      obj.userData.slot = `${id}:${k}`;
       obj.position.set(sp[k].x, 0, sp[k].z);
       g.add(obj);
     }
@@ -367,6 +554,9 @@ export function buildHospital(depts) {
   const sh2 = buildShelf(); sh2.position.set(-2.6, 0, -11.6); g.add(sh2);
   g.add(at(box(1.2, 0.03, 0.8, 0x6f858c), SHOP_BIG.x, 0.015, SHOP_BIG.z)); // แผ่นยางพื้นจุดซ่อมเครื่องใหญ่
   const desk = buildTable(1.4, 0.7, 0.75, 0xdfe8ea); desk.position.set(6.2, 0, -10.8); g.add(desk);
+  // ชั้นวางเครื่องสำรองที่พร้อมให้ยืม (โต๊ะเตี้ยมีป้าย)
+  const rack = buildTable(2.0, 0.6, RACK.top, 0x9db1b6); rack.position.set(RACK.x, 0, RACK.z); g.add(rack);
+  g.add(at(box(1.2, 0.18, 0.02, 0x0e7c86), RACK.x, RACK.top + 0.55, RACK.z - 0.29));
   g.add(at(box(0.5, 0.32, 0.04, 0x24434c), 6.2, 0.95, -11.0)); // จอคอมพิวเตอร์บันทึกงาน
   return { group: g, floors };
 }
