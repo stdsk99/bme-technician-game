@@ -1,6 +1,6 @@
 {
   "name": "bme-technician-game",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "เกมช่างเครื่องมือแพทย์ในโรงพยาบาล รอบ 2",

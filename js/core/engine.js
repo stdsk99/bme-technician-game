@@ -1,9 +1,9 @@
 // เครื่องคำนวณของเกม: ไม่แตะหน้าจอ จึงทดสอบแยกได้ด้วย node --test
-import { JOBS, LEVELS, LEVEL_BUDGET } from '../data/jobs.js?v=4';
-import { EVENTS } from '../data/events.js?v=4';
-import { DEVICES } from '../data/devices.js?v=4';
-import { DEPARTMENTS } from '../data/departments.js?v=4';
-import { STAGES } from '../data/stages.js?v=4';
+import { JOBS, LEVELS, LEVEL_BUDGET } from '../data/jobs.js?v=5';
+import { EVENTS } from '../data/events.js?v=5';
+import { DEVICES } from '../data/devices.js?v=5';
+import { DEPARTMENTS } from '../data/departments.js?v=5';
+import { STAGES } from '../data/stages.js?v=5';
 
 export const SAVE_VERSION = 1;
 export const WRONG_INSPECT_PENALTY = 5; // วินาที ต่อการกดชิ้นส่วนที่ปกติ (นับครั้งเดียวต่อชิ้น)

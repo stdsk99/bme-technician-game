@@ -1,7 +1,7 @@
 // จุดเริ่มของเกม: โหลดข้อมูลบันทึก ฉาก 3 มิติ เสียง และหน้าจอ
-import { loadSave, storeSave, clearSave } from './core/storage.js?v=4';
-import { Screens } from './ui/screens.js?v=4';
-import { DEPARTMENTS } from './data/departments.js?v=4';
+import { loadSave, storeSave, clearSave } from './core/storage.js?v=5';
+import { Screens } from './ui/screens.js?v=5';
+import { DEPARTMENTS } from './data/departments.js?v=5';
 
 const MUTE_KEY = 'bme-oncall-muted';
 const LOW_KEY = 'bme-oncall-low';
@@ -9,17 +9,22 @@ let ctx = null;
 const getFlag = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const setFlag = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ไม่มีที่เก็บก็ข้ามไป */ } };
 
-const small = Math.min(window.innerWidth, window.innerHeight) < 600;
-const lowPref = getFlag(LOW_KEY);
+// เลือกคุณภาพภาพอัตโนมัติ: เครื่องที่หน่วยความจำหรือหน่วยประมวลผลน้อย ใช้แบบประหยัด
+// ระหว่างเล่น ถ้าภาพกระตุก ฉากจะลดคุณภาพเอง และจำไว้ใช้ครั้งต่อไป
+// ?q=high หรือ ?q=low ในที่อยู่เว็บ บังคับคุณภาพได้ (ใช้ทดสอบ)
+const q = new URLSearchParams(window.location.search).get('q');
+const weak = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const lowPref = q === 'high' ? '0' : q === 'low' ? '1' : getFlag(LOW_KEY);
 
 const app = {
   save: loadSave(),
   muted: getFlag(MUTE_KEY) === '1',
-  lowQuality: lowPref == null ? small : lowPref === '1',
+  lowQuality: lowPref == null ? !!weak : lowPref === '1',
+  autoQuality: lowPref == null,
   persist() { storeSave(this.save); },
   reset() { this.save = clearSave(); },
   toggleMute() { this.muted = !this.muted; setFlag(MUTE_KEY, this.muted ? '1' : '0'); },
-  setLowQuality(on) { this.lowQuality = on; setFlag(LOW_KEY, on ? '1' : '0'); },
+  setLowQuality(on) { this.lowQuality = on; this.autoQuality = false; setFlag(LOW_KEY, on ? '1' : '0'); },
   // เสียงสั้น ๆ สร้างด้วย Web Audio (ไม่มีไฟล์เสียง)
   sound(kind) {
     if (this.muted) return;
@@ -44,10 +49,12 @@ const app = {
 async function start() {
   let world = null;
   try {
-    const { World } = await import('./render/world.js?v=4');
+    const { World } = await import('./render/world.js?v=5');
     world = World.create(document.getElementById('view'), {
-      low: app.lowQuality, depts: DEPARTMENTS, labelLayer: document.getElementById('labels'),
+      low: app.lowQuality, depts: DEPARTMENTS, labelLayer: document.getElementById('labels'), autoLow: q !== 'high',
     });
+    // ฉากลดคุณภาพเองเพราะภาพกระตุก: จำไว้ใช้แบบประหยัดตั้งแต่เปิดเกมครั้งต่อไป (ถ้าผู้เล่นยังไม่ได้เลือกเอง)
+    if (world) world.on('quality', () => { if (app.autoQuality) { app.lowQuality = true; setFlag(LOW_KEY, '1'); } });
   } catch (e) {
     console.warn('โหลดฉาก 3 มิติไม่ได้ ใช้ภาพแบนแทน', e);
   }

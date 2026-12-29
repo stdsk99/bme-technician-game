@@ -1,7 +1,8 @@
 // ฉาก 3 มิติ: กล้องหมุนรอบจุดสนใจ การแตะเลือก ตัวช่างเดิน เครื่องของงาน และเครื่องวัด
-import * as THREE from '../../vendor/three.module.min.js?v=4';
-import * as M from './models.js?v=4';
-import { ROOMS, WARDS, SITE, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND, RACK, RACK_STAND, isFloorDevice, isBedDevice } from './layout.js?v=4';
+import * as THREE from '../../vendor/three.module.min.js?v=5';
+import * as M from './models.js?v=5';
+import { RoomEnvironment } from '../../vendor/addons/RoomEnvironment.js?v=5';
+import { ROOMS, WARDS, SITE, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND, RACK, RACK_STAND, isFloorDevice, isBedDevice } from './layout.js?v=5';
 
 const MARK = { fault: 0xb91c1c, ok: 0x15803d, glow: 0x0e7c86 };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -19,16 +20,32 @@ export class World {
     }
   }
 
-  constructor(canvas, { low = false, depts = {}, labelLayer = null, renderer = null } = {}) {
+  constructor(canvas, { low = false, depts = {}, labelLayer = null, renderer = null, autoLow = true } = {}) {
+    this.autoLow = autoLow;
     this.canvas = canvas;
     this.low = low;
     this.depts = depts;
     this.handlers = {};
     // renderer ส่งเข้ามาได้ เพื่อใช้ทดสอบโดยไม่ต้องมีการ์ดจอ
+    this.hq = !low;
+    M.setQuality(this.hq);
     this.renderer = renderer || new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.25 : 2));
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xdff1f2);
+    if (this.hq && !renderer) {
+      // แบบสวย: ปรับโทนสีแบบภาพยนตร์ เงาจริง และแสงสะท้อนรอบห้อง
+      this.renderer.toneMapping = THREE.NeutralToneMapping;
+      this.renderer.toneMappingExposure = 0.95;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      try {
+        const pm = new THREE.PMREMGenerator(this.renderer);
+        this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+        this.scene.environmentIntensity = 0.32;
+        pm.dispose();
+      } catch (e) { console.warn('สร้างแสงสะท้อนไม่ได้', e); }
+    }
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.03, 200);
     this.view = { target: new THREE.Vector3(0, 0, -0.5), theta: 0.35, phi: 0.82, r: 30 };
     this.limits = { rMin: 8, rMax: 60, phiMin: 0.25, phiMax: 1.35 };
@@ -40,15 +57,25 @@ export class World {
     this.pickParts = false;
     this.follow = null;
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xb8d0d4, 2.2);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x9fb4b9, this.hq ? 0.75 : 2.2);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    const sun = new THREE.DirectionalLight(0xfff6ea, this.hq ? 2.6 : 1.6);
     sun.position.set(8, 20, 12);
     this.scene.add(sun);
+    this.scene.add(sun.target);
+    this.sun = sun;
+    if (this.hq) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.02;
+      sun.shadow.radius = 3;
+    }
     this.alarmLight = new THREE.PointLight(0xff3030, 0, 6);
     this.scene.add(this.alarmLight);
 
     const H = M.buildHospital(depts);
+    this._shadows(H.group, true);
     this.scene.add(H.group);
     this.floors = H.floors;
     this.hospital = H.group;
@@ -56,13 +83,15 @@ export class World {
     // คนในฉาก: ช่าง และพยาบาลประจำแผนก
     this.tech = M.buildTech();
     this.tech.position.set(SHOP_IDLE.x, 0, SHOP_IDLE.z);
+    this._shadows(this.tech);
     this.scene.add(this.tech);
     this.nurses = {};
     for (const id of WARDS) {
-      const n = id === 'or' ? M.buildPerson({ shirt: 0x5fb49c, pants: 0x5fb49c, hat: 0x5fb49c, hair: 0x2b1d16 }) : M.buildNurse();
+      const n = id === 'or' ? M.buildORNurse() : M.buildNurse();
       const sp = roomSpots(id).nurse;
       n.position.set(sp.x, 0, sp.z);
       n.rotation.y = Math.atan2(roomSpots(id).device.x - sp.x, roomSpots(id).device.z - sp.z);
+      this._shadows(n);
       this.scene.add(n);
       this.nurses[id] = n;
     }
@@ -98,6 +127,30 @@ export class World {
     }
   }
 
+  // เปิดเงาให้ชิ้นในกลุ่ม: พื้นรับเงาอย่างเดียว ของอื่นทั้งทอดเงาและรับเงา
+  _shadows(obj) {
+    if (!this.hq) return obj;
+    obj.traverse((o) => {
+      if (!o.isMesh) return;
+      const flat = o.userData.floor || o.userData.room || o.geometry.type === 'PlaneGeometry';
+      o.receiveShadow = true;
+      o.castShadow = !flat && !(o.material && o.material.transparent);
+    });
+    return obj;
+  }
+
+  // มือถือที่ช้า: ลดคุณภาพเองระหว่างเล่น (ปิดเงา ลดความละเอียด)
+  _downgrade() {
+    if (!this.hq || this.downgraded) return;
+    this.downgraded = true;
+    this.renderer.shadowMap.enabled = false;
+    this.sun.castShadow = false;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.scene.traverse((o) => { if (o.isMesh && o.material) o.material.needsUpdate = true; });
+    this.resize();
+    this.emit('quality', 'low');
+  }
+
   on(name, fn) { this.handlers[name] = fn; }
   emit(name, ...a) { this.handlers[name]?.(...a); }
   invalidate() { this.dirty = true; }
@@ -122,7 +175,10 @@ export class World {
       if (!d) { el.style.display = 'none'; continue; }
       el.style.display = '';
       el.style.setProperty('--dc', d.color || '#5b7480');
-      el.querySelector('.rl-n').textContent = d.short ? `${d.short} ${d.name}` : d.name;
+      const n = el.querySelector('.rl-n');
+      n.textContent = '';
+      const b1 = document.createElement('b'); b1.textContent = d.short || d.name; n.appendChild(b1);
+      if (d.short) { const b2 = document.createElement('small'); b2.textContent = d.name; n.appendChild(b2); }
       const b = el.querySelector('.rl-b');
       b.textContent = d.count ? String(d.count) : '';
       b.style.display = d.count ? '' : 'none';
@@ -152,6 +208,7 @@ export class World {
     if (this.inset.bottom === bottom && this.inset.right === right) return;
     this.inset = { bottom, right };
     this.resize();
+    if (this.mode === 'overview') this.overview(true);
   }
 
   resize() {
@@ -192,12 +249,42 @@ export class World {
     return new Promise((res) => { this.trans = { from, to, t: 0, dur, res }; this.invalidate(); });
   }
 
+  // ระยะกล้องที่ทำให้จุดทั้งหมดอยู่ในพื้นที่ที่มองเห็น (ไม่รวมส่วนที่แผงบัง) โดยไม่ล้นขอบ
+  _fitPoints(points, target, theta, phi, margin = 0.06) {
+    const w = window.innerWidth, h = window.innerHeight;
+    const vw = Math.max(1, w - this.inset.right), vh = Math.max(1, h - this.inset.bottom);
+    const xMax = -1 + (2 * vw) / w - margin, xMin = -1 + margin;
+    const yMin = 1 - (2 * vh) / h + margin, yMax = 1 - margin;
+    const save = { ...this.view, target: this.view.target.clone() };
+    const v = new THREE.Vector3();
+    const fits = (r) => {
+      Object.assign(this.view, { target, theta, phi, r });
+      this._applyCamera();
+      this.camera.updateMatrixWorld();
+      return points.every((p) => { v.copy(p).project(this.camera); return v.x >= xMin && v.x <= xMax && v.y >= yMin && v.y <= yMax && v.z < 1; });
+    };
+    let lo = 2, hi = 200;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+    Object.assign(this.view, save);
+    this._applyCamera();
+    // จุดกึ่งกลางของภาพไม่ตรงกับกึ่งกลางอาคาร เลื่อนเป้าหมายให้อาคารอยู่กลางพื้นที่ที่เห็น
+    return hi;
+  }
+
   overview(anim = true) {
     this.mode = 'overview';
     this.follow = null;
     this.pickParts = false;
-    const r = Math.max(this._fit(SITE.d / 2 - 0.6), 26);
-    return this.goTo({ target: new THREE.Vector3(SITE.x, 0, SITE.z), theta: 0.32, phi: 0.78, r, limits: { rMin: 8, rMax: r * 1.5, phiMin: 0.3, phiMax: 1.25 } }, anim ? 0.9 : 0);
+    const wide = (this.vAspect || 1) >= 1.1;
+    const theta = wide ? Math.PI / 2 - 0.12 : 0.1;
+    const phi = 0.62;
+    const x0 = SITE.x - SITE.w / 2 + 0.5, x1 = SITE.x + SITE.w / 2 - 0.5;
+    const z0 = SITE.z - SITE.d / 2 + 0.8, z1 = SITE.z + SITE.d / 2 - 0.8;
+    const pts = [];
+    for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [0, 1.2]) pts.push(new THREE.Vector3(x, y, z));
+    const target = new THREE.Vector3(SITE.x, 0, SITE.z);
+    const r = this._fitPoints(pts, target, theta, phi);
+    return this.goTo({ target, theta, phi, r, limits: { rMin: 6, rMax: r * 1.5, phiMin: 0.3, phiMax: 1.25 } }, anim ? 0.9 : 0);
   }
 
   focusRoom(id) {
@@ -280,12 +367,12 @@ export class World {
         const seg = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const k = Math.min(1, d / seg);
         const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
-        this.tech.position.set(x, 0, z);
+        this.tech.position.set(x, Math.abs(Math.sin(t * 9)) * 0.03, z);
         this.tech.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
         this._swing(t * 9);
         if (carry) this._carryPose(carry);
         if (this.follow && !this.trans) this.view.target.lerp(new THREE.Vector3(x, 0.8, z), 0.15);
-        if (t >= dur) { this._swing(0); res(); return true; }
+        if (t >= dur) { this._swing(0); this.tech.position.y = 0; res(); return true; }
         return false;
       });
     });
@@ -362,6 +449,7 @@ export class World {
         this._face(group, sp.tech);
       }
     }
+    this._shadows(group);
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.dev = obj;
@@ -398,6 +486,7 @@ export class World {
       const marks = this.marks; const baby = false;
       this.scene.remove(this.dev.group);
       const model = M.buildDevice(this.job.device, { onBench: true, baby });
+      this._shadows(model.group);
       carried = { model, group: model.group, place: 'carry' };
       this.scene.add(model.group);
       this.dev = carried; this.setMarks(marks);
@@ -421,7 +510,7 @@ export class World {
       const m = marks[id];
       const c = m ? MARK[m] : null;
       g.traverse((o) => {
-        if (!o.isMesh) return;
+        if (!o.isMesh || !o.material.emissive) return;
         if (o.userData.baseEmissive == null) o.userData.baseEmissive = o.material.emissive.getHex();
         o.material.emissive.setHex(c ?? o.userData.baseEmissive);
       });
@@ -437,7 +526,7 @@ export class World {
     this.anims.push((dt) => {
       t += dt;
       const k = Math.sin(t * 12) > 0;
-      g.traverse((o) => { if (o.isMesh) o.material.emissive.setHex(k ? MARK.ok : 0x000000); });
+      g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(k ? MARK.ok : (o.userData.baseEmissive ?? 0x000000)); });
       g.scale.setScalar(1 + Math.sin(Math.min(t, 1.2) / 1.2 * Math.PI) * 0.15);
       if (t > 1.4) { g.scale.setScalar(1); this.marks[id] = 'ok'; this.setMarks(this.marks); return true; }
       return false;
@@ -465,6 +554,7 @@ export class World {
     I.group.rotation.y = yaw;
     I.screen.material.map = this._lcdTexture(title, value, unit);
     I.screen.material.needsUpdate = true;
+    this._shadows(I.group); if (this.cart) this._shadows(this.cart);
     this.scene.add(I.group);
     this.inst = I;
     this.invalidate();
@@ -482,6 +572,7 @@ export class World {
     const c = M.buildCarton();
     c.position.set(BENCH.x + 0.5, BENCH.top, BENCH.z + 0.02);
     c.rotation.y = 0.15;
+    this._shadows(c);
     this.scene.add(c);
     this.carton = c;
     this.invalidate();
@@ -505,6 +596,7 @@ export class World {
       sel.position.set(x, (isFloorDevice(deviceId) ? 0 : RACK.top) + 0.006, RACK.z);
       const g = new THREE.Group(); g.add(m.group, tag, num, sel);
       g.traverse((o) => { o.userData.rack = i; });
+      this._shadows(g);
       this.scene.add(g);
       items.push({ group: g, sel });
     }
@@ -717,7 +809,23 @@ export class World {
       active = true;
     }
     if (this.alarmOn) { this.alarmLight.intensity = 4 + Math.sin(now / 120) * 4; active = true; }
+    // วัดความลื่นช่วงที่ภาพเคลื่อนไหว ถ้าช้ากว่าราว 22 ภาพต่อวินาทีต่อเนื่อง ให้ลดคุณภาพ
+    if (this.hq && this.autoLow && !this.downgraded && active) {
+      this.perf = this.perf || { t: 0, n: 0 };
+      this.perf.t += (now - (this.perf.last ?? now)); this.perf.n += 1;
+      if (this.perf.n >= 90) { if (this.perf.t / this.perf.n > 45) this._downgrade(); this.perf = { t: 0, n: 0 }; }
+    }
+    if (this.perf) this.perf.last = now;
     if (active || this.dirty) {
+      if (this.hq && this.sun.castShadow) {
+        // ให้กรอบเงาตามจุดที่ดูอยู่ เงาจะคมเมื่อดูใกล้
+        const T = this.view.target;
+        const size = this.mode === 'overview' ? 19 : this.mode === 'follow' ? 8 : 4;
+        this.sun.position.set(T.x + 7, T.y + 16, T.z + 9);
+        this.sun.target.position.copy(T);
+        const c = this.sun.shadow.camera;
+        if (c.right !== size) { c.left = -size; c.right = size; c.top = size; c.bottom = -size; c.near = 1; c.far = 50; c.updateProjectionMatrix(); }
+      }
       this._applyCamera();
       this._updateOcclusion();
       this.renderer.render(this.scene, this.camera);

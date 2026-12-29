@@ -1,7 +1,7 @@
 // วาดขั้นตอนแต่ละชนิด (มินิเกม) และส่งผลการกดไปที่เครื่องคำนวณ
-import * as E from '../core/engine.js?v=4';
-import { DEVICES } from '../data/devices.js?v=4';
-import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=4';
+import * as E from '../core/engine.js?v=5';
+import { DEVICES } from '../data/devices.js?v=5';
+import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=5';
 
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +12,7 @@ const TYPE_LABEL = {
   unbox: 'แกะกล่องตรวจของ', form: 'กรอกบันทึก', pick: 'เลือกเครื่องสำรอง',
 };
 export function typeLabel(st) {
-  if (st.type === 'choice' && st.who) return `ตอบคำถาม${st.who}`;
+  if (st.type === 'choice' && st.who) return 'ตอบคำถาม';
   return TYPE_LABEL[st.type] || '';
 }
 

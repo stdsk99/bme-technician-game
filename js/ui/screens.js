@@ -1,13 +1,13 @@
 // หน้าจอทั้งหมดของเกม ซ้อนบนฉาก 3 มิติ: หน้าแรก แผนผัง ใบงาน ทำงาน เหตุการณ์ สรุปผล สมุดบันทึก วิธีเล่น
 // ถ้าเครื่องไม่รองรับ 3 มิติ (world = null) จะใช้ภาพวาดแบนแทนโดยอัตโนมัติ
-import * as E from '../core/engine.js?v=4';
-import { JOBS, LEVELS } from '../data/jobs.js?v=4';
-import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=4';
-import { DEVICES } from '../data/devices.js?v=4';
-import { STAGES } from '../data/stages.js?v=4';
-import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=4';
-import { renderStep, esc } from './steps.js?v=4';
-import { isFloorDevice } from '../render/layout.js?v=4';
+import * as E from '../core/engine.js?v=5';
+import { JOBS, LEVELS } from '../data/jobs.js?v=5';
+import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=5';
+import { DEVICES } from '../data/devices.js?v=5';
+import { STAGES } from '../data/stages.js?v=5';
+import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=5';
+import { renderStep, esc } from './steps.js?v=5';
+import { isFloorDevice } from '../render/layout.js?v=5';
 
 const NOTE = 'ตัวเลขทางเทคนิคในเกมเป็นค่าตัวอย่างเพื่อการเรียนรู้ ยังไม่ได้ตรวจกับมาตรฐานหรือคู่มือผู้ผลิต และวิธีปฏิบัติเป็นแนวทางทั่วไป ควรเทียบกับระเบียบของโรงพยาบาลจริง';
 
@@ -130,7 +130,8 @@ export class Screens {
         <div class="seg">${Object.values(E.DIFFICULTY).map((x) => `<button class="${x.id === d ? 'on' : ''}" data-diff="${x.id}">${x.name}</button>`).join('')}</div>
         <p class="small">${esc(E.DIFFICULTY[d].note)}</p>
         <label class="toggle"><input type="checkbox" id="teacher" ${s.settings.teacher ? 'checked' : ''}> โหมดครูช่วย แสดงคำใบ้ทุกขั้น (ไม่ได้ดาวเวลา)</label>
-        ${this.world ? `<label class="toggle"><input type="checkbox" id="lowq" ${this.app.lowQuality ? 'checked' : ''}> ภาพแบบประหยัด สำหรับมือถือที่เครื่องช้า (เปิดเกมใหม่จึงมีผล)</label>` : '<p class="small">เครื่องนี้แสดงภาพ 3 มิติไม่ได้ จึงใช้ภาพแบนแทน</p>'}
+        ${this.world ? `<label class="toggle"><input type="checkbox" id="lowq" ${this.app.lowQuality ? 'checked' : ''}> ภาพแบบประหยัด ไม่มีเงา สำหรับมือถือที่เครื่องช้า (เปิดเกมใหม่จึงมีผล)</label>
+          <p class="small">${this.app.autoQuality ? 'ตอนนี้เกมเลือกคุณภาพภาพให้ตามเครื่อง' : 'คุณเลือกคุณภาพภาพเองแล้ว'}${this.world.downgraded ? ' · ลดเป็นแบบประหยัดชั่วคราวเพราะภาพกระตุก' : ''}</p>` : '<p class="small">เครื่องนี้แสดงภาพ 3 มิติไม่ได้ จึงใช้ภาพแบนแทน</p>'}
       </section>
       <div class="row">
         <button class="btn" data-act="log">สมุดบันทึกงาน</button>

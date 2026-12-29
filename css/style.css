@@ -279,3 +279,9 @@ body.three .sheet.folded .step .prompt { margin-bottom: 0; }
 /* โหมดเวร */
 .shiftscore { font-size: .9rem; font-weight: 600; color: var(--pri2); margin: 4px 0 8px; }
 .shiftticket .tk-s { color: var(--ink); font-size: .85rem; }
+
+/* ป้ายห้องสองบรรทัด: รหัสแผนกตัวหนา ชื่อเต็มตัวเล็ก */
+.rlabel { padding: 4px 9px; border-radius: 12px; }
+.rl-n { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.rl-n b { font-size: .82rem; }
+.rl-n small { font-size: .66rem; font-weight: 500; opacity: .85; max-width: 9.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

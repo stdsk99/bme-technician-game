@@ -1,30 +1,170 @@
 // โมเดล 3 มิติทั้งหมดของเกม ปั้นจากรูปทรงพื้นฐานในโค้ด (ไม่ใช้ไฟล์โมเดลหรือภาพจากที่อื่น)
 // ชิ้นส่วนที่กดตรวจได้อยู่ใน Group ที่มี userData.part = รหัสชิ้นส่วน (ต้องตรงกับ js/data/devices.js)
-import * as THREE from '../../vendor/three.module.min.js?v=4';
-import { ROOMS, WARDS, SITE, roomSpots, BENCH, SHOP_BIG, RACK } from './layout.js?v=4';
+import * as THREE from '../../vendor/three.module.min.js?v=5';
+import { ROOMS, WARDS, SITE, roomSpots, BENCH, SHOP_BIG, RACK } from './layout.js?v=5';
+import { RoundedBoxGeometry } from '../../vendor/addons/RoundedBoxGeometry.js?v=5';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const cache = new Map();
 
+// คุณภาพภาพ: แบบสวย = วัสดุสะท้อนแสงจริง มุมมน (ตั้งก่อนสร้างโมเดล)
+let HQ = false;
+export function setQuality(high) { HQ = !!high; cache.clear(); }
+export function isHQ() { return HQ; }
+
+// สีที่เป็นโลหะ (เสา ขา โครงเหล็ก) ให้มันวาวเมื่อใช้แบบสวย
+const METALS = new Set([0xb8c6ca, 0x8fa1a6, 0xc9d4d7, 0x6f858c, 0x9db1b6, 0x5b6f75]);
+
 // วัสดุใช้ร่วมกัน (ส่วนที่ไม่ต้องเรืองแสงแยกชิ้น)
 export function mat(color, o = {}) {
-  const k = `${color}|${o.opacity ?? 1}|${o.emissive ?? 0}`;
+  const k = `${color}|${o.opacity ?? 1}|${o.emissive ?? 0}|${o.rough ?? ''}|${o.map ? o.map.uuid : ''}`;
   if (!cache.has(k)) {
-    cache.set(k, new THREE.MeshLambertMaterial({
-      color, transparent: (o.opacity ?? 1) < 1, opacity: o.opacity ?? 1,
-      emissive: o.emissive ?? 0, depthWrite: (o.opacity ?? 1) >= 1,
-    }));
+    const op = o.opacity ?? 1;
+    const base = { color, transparent: op < 1, opacity: op, emissive: o.emissive ?? 0, depthWrite: op >= 1 };
+    if (o.map) base.map = o.map;
+    let m;
+    if (HQ) {
+      const metal = METALS.has(color);
+      const glass = op < 1;
+      m = new THREE.MeshStandardMaterial({
+        ...base,
+        roughness: o.rough ?? (glass ? 0.08 : metal ? 0.32 : (o.emissive ? 0.25 : 0.55)),
+        metalness: o.metal ?? (metal ? 0.55 : 0.02),
+      });
+    } else m = new THREE.MeshLambertMaterial(base);
+    cache.set(k, m);
   }
   return cache.get(k);
 }
 
 function mesh(geo, color, o) { const m = new THREE.Mesh(geo, mat(color, o)); return m; }
-export function box(w, h, d, color, o) { return mesh(new THREE.BoxGeometry(w, h, d), color, o); }
-export function cyl(rt, rb, h, color, seg = 14, o) { return mesh(new THREE.CylinderGeometry(rt, rb, h, seg), color, o); }
-export function sph(r, color, o) { return mesh(new THREE.SphereGeometry(r, 14, 10), color, o); }
-function tube(points, r, color, o) {
-  return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), Math.max(16, points.length * 10), r, 7), color, o);
+// กล่อง: ในแบบสวยจะลบมุมให้มน (ยกเว้นชิ้นบาง เช่น ปุ่ม จอ สติกเกอร์)
+export function box(w, h, d, color, o) {
+  const t = Math.min(w, h, d);
+  const geo = HQ && t >= 0.035 && !(o && o.sharp) ? new RoundedBoxGeometry(w, h, d, 2, Math.min(0.03, t / 3)) : new THREE.BoxGeometry(w, h, d);
+  return mesh(geo, color, o);
 }
+export function cyl(rt, rb, h, color, seg = 14, o) { return mesh(new THREE.CylinderGeometry(rt, rb, h, HQ ? Math.max(seg, 20) : seg), color, o); }
+export function sph(r, color, o) { return mesh(new THREE.SphereGeometry(r, HQ ? 20 : 14, HQ ? 14 : 10), color, o); }
+function tube(points, r, color, o) {
+  return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), Math.max(16, points.length * 10), r, HQ ? 10 : 7), color, o);
+}
+
+// ---------------- ภาพบนพื้นผิว (วาดด้วยโค้ด ไม่ใช้ไฟล์ภาพ) ----------------
+const canDraw = () => typeof document !== 'undefined' && (() => { try { return !!document.createElement('canvas').getContext('2d'); } catch (e) { return false; } })();
+const texCache = new Map();
+function canvasTex(key, w, h, draw, repeat) {
+  if (!canDraw()) return null;
+  if (!texCache.has(key)) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    texCache.set(key, t);
+  }
+  const t = texCache.get(key);
+  if (!repeat) return t;
+  const r = t.clone(); r.wrapS = r.wrapT = THREE.RepeatWrapping; r.repeat.set(repeat[0], repeat[1]); r.needsUpdate = true;
+  return r;
+}
+const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
+function shade(c, f) { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; const k = (v) => Math.max(0, Math.min(255, Math.round(v * f))); return (k(r) << 16) | (k(g) << 8) | k(b); }
+function noise(x, w, h, amt) {
+  const img = x.getImageData(0, 0, w, h); const d = img.data;
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * amt; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  x.putImageData(img, 0, 0);
+}
+// พื้นกระเบื้องยาง แผ่นละ 0.5 เมตร
+export function floorTex(color, w, d) {
+  return canvasTex(`floor${color}`, 256, 256, (x, W, H) => {
+    x.fillStyle = hex(color); x.fillRect(0, 0, W, H);
+    noise(x, W, H, 10);
+    x.strokeStyle = hex(shade(color, 0.86)); x.lineWidth = 3;
+    x.strokeRect(1.5, 1.5, W - 3, H - 3);
+    x.fillStyle = hex(shade(color, 0.95));
+    for (let i = 0; i < 18; i++) x.fillRect((i * 53) % W, (i * 97) % H, 3, 2);
+  }, [w * 2, d * 2]);
+}
+// หญ้ารอบอาคาร และพื้นทางเดิน
+function grassTex() {
+  return canvasTex('grass', 256, 256, (x, W, H) => {
+    x.fillStyle = '#b9dcc3'; x.fillRect(0, 0, W, H); noise(x, W, H, 26);
+    x.fillStyle = '#a7d0b2'; for (let i = 0; i < 300; i++) x.fillRect((i * 37) % W, (i * 71) % H, 2, 4);
+  }, [20, 20]);
+}
+function hallTex() {
+  return canvasTex('hall', 256, 256, (x, W, H) => {
+    x.fillStyle = '#dfe6e8'; x.fillRect(0, 0, W, H); noise(x, W, H, 8);
+    x.strokeStyle = '#cbd5d8'; x.lineWidth = 2;
+    for (let i = 0; i <= 4; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, H); x.stroke(); x.beginPath(); x.moveTo(0, i * 64); x.lineTo(W, i * 64); x.stroke(); }
+  }, [SITE.w / 2, SITE.d / 2]);
+}
+// ผนังทาสี มีบัวเชิงผนังด้านล่าง
+function wallTex() {
+  return canvasTex('wall', 64, 128, (x, W, H) => {
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#fbfdfd'); g.addColorStop(1, '#eef3f4');
+    x.fillStyle = g; x.fillRect(0, 0, W, H); noise(x, W, H, 6);
+    x.fillStyle = '#9fb2b8'; x.fillRect(0, H - 16, W, 16);
+    x.fillStyle = '#d4dfe2'; x.fillRect(0, H - 20, W, 4);
+  });
+}
+// ผ้า (ผ้าห่ม ม่าน) ลายทอเบา ๆ
+function fabricTex(color) {
+  return canvasTex(`fab${color}`, 64, 64, (x, W, H) => {
+    x.fillStyle = hex(color); x.fillRect(0, 0, W, H);
+    x.strokeStyle = hex(shade(color, 0.9)); x.lineWidth = 1;
+    for (let i = 0; i < W; i += 4) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, H); x.stroke(); }
+    noise(x, W, H, 8);
+  }, [3, 3]);
+}
+// ป้ายข้อความ (ป้ายแผนก)
+function signTex(text, color) {
+  return canvasTex(`sign${text}${color}`, 256, 96, (x, W, H) => {
+    x.fillStyle = color; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#ffffff'; x.font = '700 58px "IBM Plex Sans Thai", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(text, W / 2, H / 2 + 3);
+  });
+}
+
+// ---------------- จอแสดงผลของเครื่อง ----------------
+const SCREENS = {
+  pump: (x, W, H) => { big(x, '80', 20, 70, '#7ff0c4', 64); small(x, 'mL/h', 130, 70, '#7ff0c4', 26); small(x, 'VTBI 500 mL', 20, 110, '#9fd8ff', 20); bar(x, 20, 122, 180, 6, 0.4, '#46a758'); },
+  monitor: (x, W, H) => {
+    wave(x, 10, 40, 200, 28, 'ecg', '#7ff0c4'); big(x, '78', 214, 52, '#7ff0c4', 40);
+    wave(x, 10, 88, 200, 22, 'pleth', '#79c6ff'); big(x, '98', 214, 100, '#79c6ff', 36);
+    small(x, 'NIBP 120/80', 12, 140, '#f2c94c', 22); small(x, 'RR 16', 190, 140, '#ffffff', 20);
+  },
+  incubator: (x) => { small(x, 'AIR', 16, 34, '#9fd8ff', 22); big(x, '36.5', 16, 100, '#7ff0c4', 62); small(x, '°C', 176, 100, '#7ff0c4', 28); },
+  defib: (x) => { wave(x, 10, 50, 170, 34, 'ecg', '#7ff0c4'); big(x, '200', 160, 120, '#f2c94c', 40); small(x, 'J', 232, 120, '#f2c94c', 22); small(x, 'HR 72', 12, 120, '#7ff0c4', 22); },
+  syringe: (x) => { big(x, '2.0', 16, 84, '#7ff0c4', 58); small(x, 'mL/h', 118, 84, '#7ff0c4', 24); small(x, '50 mL', 180, 40, '#9fd8ff', 20); },
+  o2conc: (x) => { small(x, 'O2', 16, 50, '#9fd8ff', 26); big(x, '93%', 70, 60, '#7ff0c4', 50); small(x, '2 L/min', 16, 110, '#ffffff', 24); },
+  photo: (x) => { big(x, '1250', 20, 80, '#7ff0c4', 56); small(x, 'h', 180, 80, '#7ff0c4', 26); },
+};
+function big(x, t, X, Y, c, s) { x.fillStyle = c; x.font = `700 ${s}px "IBM Plex Sans Thai", sans-serif`; x.fillText(t, X, Y); }
+function small(x, t, X, Y, c, s) { x.fillStyle = c; x.font = `500 ${s}px "IBM Plex Sans Thai", sans-serif`; x.fillText(t, X, Y); }
+function bar(x, X, Y, w, h, k, c) { x.fillStyle = '#244a52'; x.fillRect(X, Y, w, h); x.fillStyle = c; x.fillRect(X, Y, w * k, h); }
+function wave(x, X, Y, w, h, kind, c) {
+  x.strokeStyle = c; x.lineWidth = 3; x.beginPath();
+  for (let i = 0; i <= w; i++) {
+    const p = (i % 60) / 60;
+    let y = 0;
+    if (kind === 'ecg') y = p > 0.3 && p < 0.34 ? -1 : p >= 0.34 && p < 0.38 ? 0.4 : p > 0.55 && p < 0.7 ? -0.18 * Math.sin((p - 0.55) / 0.15 * Math.PI) : 0;
+    else y = -0.6 * Math.max(0, Math.sin(p * Math.PI * 2)) + 0.2 * Math.sin(p * Math.PI * 4);
+    const yy = Y + y * h;
+    if (i === 0) x.moveTo(X + i, yy); else x.lineTo(X + i, yy);
+  }
+  x.stroke();
+}
+// แผ่นจอที่วาดตัวเลข วางหน้าจอของเครื่อง (อยู่ในกลุ่มชิ้นส่วนจอ จึงยังแตะตรวจได้)
+function screenFace(kind, w, h) {
+  const t = canvasTex(`scr${kind}`, 256, 160, (x, W, H) => { x.fillStyle = '#0d2a30'; x.fillRect(0, 0, W, H); SCREENS[kind](x, W, H); });
+  if (!t) return new THREE.Group();
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
+  return m;
+}
+
 const at = (m, x, y, z) => { m.position.set(x, y, z); return m; };
 
 // รวมชิ้นเป็นชิ้นส่วนที่กดได้: วัสดุถูกคัดลอกแยก เพื่อให้เรืองแสงเฉพาะชิ้นนี้
@@ -69,7 +209,7 @@ export function buildPump({ onBench = false } = {}) {
   const bx = 0.15;
   g.add(at(box(0.24, 0.28, 0.14, 0xf3f7f8), bx, Y, 0)); // ตัวเครื่อง
   g.add(at(box(0.25, 0.02, 0.15, 0x0e7c86), bx, Y + 0.15, 0)); // แถบสีด้านบน
-  g.add(part('screen', at(box(0.12, 0.07, 0.006, 0x12303a, { emissive: 0x0a2a24 }), bx + 0.035, Y + 0.07, 0.072)));
+  g.add(part('screen', at(box(0.12, 0.07, 0.006, 0x12303a, { emissive: 0x0a2a24 }), bx + 0.035, Y + 0.07, 0.072), at(screenFace('pump', 0.115, 0.066), bx + 0.035, Y + 0.07, 0.0755)));
   const keys = [];
   for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) keys.push(at(box(0.026, 0.018, 0.008, 0xdfe8ea), bx + 0.005 + c * 0.034, Y - 0.01 - r * 0.028, 0.073));
   keys.push(at(box(0.03, 0.022, 0.009, 0x46a758), bx + 0.09, Y - 0.08, 0.073));
@@ -114,7 +254,7 @@ export function buildMonitor({ onBench = false } = {}) {
   const w1 = at(box(0.22, 0.006, 0.002, 0x7ff0c4, { emissive: 0x3fbf8a }), -0.04, Y + 0.06, 0.071);
   const w2 = at(box(0.22, 0.006, 0.002, 0x79c6ff, { emissive: 0x3f86bf }), -0.04, Y + 0.0, 0.071);
   const w3 = at(box(0.1, 0.03, 0.002, 0xf2c94c, { emissive: 0x8a6d1c }), -0.1, Y - 0.06, 0.071);
-  g.add(part('screen', scr, w1, w2, w3));
+  g.add(part('screen', scr, ...(canDraw() ? [at(screenFace('monitor', 0.26, 0.19), -0.04, Y + 0.01, 0.0705)] : [w1, w2, w3])));
   g.add(part('alarmlight', at(box(0.13, 0.025, 0.05, 0xf2b01e, { emissive: 0x3a2a00 }), 0, Y + 0.163, 0.02)));
   const knob = at(cyl(0.028, 0.028, 0.02, 0xdfe8ea, 16), 0.14, Y - 0.04, 0.072); knob.rotation.x = Math.PI / 2;
   g.add(part('knob', knob, at(box(0.004, 0.022, 0.004, 0x3d5a62), 0.14, Y - 0.03, 0.084)));
@@ -171,7 +311,7 @@ export function buildIncubator({ baby = false } = {}) {
   g.add(part('skinprobe', at(cyl(0.02, 0.02, 0.008, 0x2f6f9b, 14), 0.04, 0.975, 0.03), tube([V(0.04, 0.975, 0.03), V(0.25, 0.99, -0.05), V(0.43, 1.0, -0.15), V(0.55, 1.15, -0.18)], 0.004, 0x2f3b40)));
   // แผงควบคุมบนเสาด้านขวา
   g.add(at(cyl(0.015, 0.015, 0.4, 0xb8c6ca), 0.56, 1.1, -0.18));
-  g.add(part('panel', at(box(0.2, 0.22, 0.07, 0x24434c), 0.62, 1.32, -0.1), at(box(0.14, 0.07, 0.004, 0x7ff0c4, { emissive: 0x2f8f6a }), 0.62, 1.37, -0.063),
+  g.add(part('panel', at(box(0.2, 0.22, 0.07, 0x24434c), 0.62, 1.32, -0.1), at(box(0.14, 0.07, 0.004, 0x7ff0c4, { emissive: 0x2f8f6a }), 0.62, 1.37, -0.063), at(screenFace('incubator', 0.135, 0.066), 0.62, 1.37, -0.0605),
     at(box(0.03, 0.02, 0.006, 0xdfe8ea), 0.57, 1.28, -0.063), at(box(0.03, 0.02, 0.006, 0xdfe8ea), 0.62, 1.28, -0.063), at(box(0.03, 0.02, 0.006, 0xdfe8ea), 0.67, 1.28, -0.063)));
   // ฮีตเตอร์ด้านหน้าฐาน (มองผ่านตะแกรง)
   const pts = [];
@@ -214,7 +354,7 @@ export function buildDefib({ onBench = false } = {}) {
   g.add(at(box(0.35, 0.025, 0.25, 0xf2b01e), 0, Y + 0.115, 0));
   g.add(at(box(0.08, 0.04, 0.06, 0x3b4b50), 0, Y + 0.15, -0.02)); // ที่จับ
   g.add(part('screen', at(box(0.15, 0.11, 0.006, 0x12303a, { emissive: 0x061a18 }), -0.07, Y + 0.03, 0.122),
-    at(box(0.12, 0.006, 0.002, 0x7ff0c4, { emissive: 0x3fbf8a }), -0.07, Y + 0.04, 0.126)));
+    ...(canDraw() ? [at(screenFace('defib', 0.145, 0.105), -0.07, Y + 0.03, 0.1255)] : [at(box(0.12, 0.006, 0.002, 0x7ff0c4, { emissive: 0x3fbf8a }), -0.07, Y + 0.04, 0.126)])));
   const knob = at(cyl(0.032, 0.032, 0.022, 0xdfe8ea, 18), 0.1, Y + 0.05, 0.123); knob.rotation.x = Math.PI / 2;
   g.add(part('energyknob', knob, at(box(0.005, 0.024, 0.004, 0x3d5a62), 0.1, Y + 0.062, 0.136)));
   g.add(part('chargebtn', at(box(0.04, 0.025, 0.012, 0xf2c94c), 0.08, Y - 0.04, 0.124), at(box(0.04, 0.025, 0.012, 0xe5484d), 0.135, Y - 0.04, 0.124)));
@@ -266,7 +406,7 @@ export function buildO2conc() {
   g.add(at(box(0.38, 0.62, 0.32, 0xeef3f4), 0, 0.37, 0));
   g.add(at(box(0.39, 0.03, 0.33, 0x0e7c86), 0, 0.69, 0));
   g.add(at(box(0.2, 0.03, 0.06, 0x3b4b50), 0, 0.72, -0.08)); // ที่จับ
-  g.add(part('display', at(box(0.14, 0.06, 0.006, 0x12303a, { emissive: 0x061a18 }), -0.06, 0.6, 0.162)));
+  g.add(part('display', at(box(0.14, 0.06, 0.006, 0x12303a, { emissive: 0x061a18 }), -0.06, 0.6, 0.162), at(screenFace('o2conc', 0.135, 0.056), -0.06, 0.6, 0.1655)));
   g.add(part('switch', at(box(0.05, 0.04, 0.012, 0x46a758), 0.11, 0.6, 0.162)));
   g.add(part('flowmeter', at(cyl(0.018, 0.018, 0.13, 0xd6ecff, 14, { opacity: 0.7 }), -0.1, 0.45, 0.175), at(sph(0.012, 0x2f6f9b), -0.1, 0.45, 0.175)));
   g.add(part('humidifier', at(cyl(0.045, 0.045, 0.12, 0xd6ecff, 16, { opacity: 0.6 }), 0.07, 0.43, 0.21), at(cyl(0.04, 0.04, 0.07, 0x9ad0f0, 16, { opacity: 0.8 }), 0.07, 0.4, 0.21)));
@@ -293,7 +433,7 @@ export function buildSyringe({ onBench = false } = {}) {
   }
   const bx = 0.19;
   g.add(at(box(0.3, 0.1, 0.16, 0xf3f7f8), bx, Y, 0));
-  g.add(part('screen', at(box(0.1, 0.05, 0.006, 0x12303a, { emissive: 0x0a2a24 }), bx - 0.07, Y - 0.005, 0.082)));
+  g.add(part('screen', at(box(0.1, 0.05, 0.006, 0x12303a, { emissive: 0x0a2a24 }), bx - 0.07, Y - 0.005, 0.082), at(screenFace('syringe', 0.095, 0.046), bx - 0.07, Y - 0.005, 0.0855)));
   const keys = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) keys.push(at(box(0.024, 0.018, 0.008, 0xdfe8ea), bx + 0.03 + c * 0.032, Y + 0.01 - r * 0.026, 0.083));
   g.add(part('keypad', ...keys));
   // กระบอกฉีดยาวางบนเครื่อง
@@ -319,7 +459,7 @@ export function buildPhoto() {
   const g = new THREE.Group();
   g.add(part('stand', at(box(0.5, 0.05, 0.5, 0x8fa1a6), 0, 0.07, 0), ...[[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]].map(([x, z]) => at(sph(0.035, 0x3b4b50), x, 0.035, z))));
   g.add(part('arm', at(cyl(0.025, 0.025, 1.4, 0xb8c6ca), 0, 0.8, -0.1), at(box(0.05, 0.05, 0.4, 0xb8c6ca), 0, 1.48, 0.08)));
-  g.add(part('hourmeter', at(box(0.1, 0.06, 0.03, 0x24434c), 0, 0.95, -0.07), at(box(0.07, 0.03, 0.004, 0x7ff0c4, { emissive: 0x2f8f6a }), 0, 0.955, -0.053)));
+  g.add(part('hourmeter', at(box(0.1, 0.06, 0.03, 0x24434c), 0, 0.95, -0.07), at(box(0.07, 0.03, 0.004, 0x7ff0c4, { emissive: 0x2f8f6a }), 0, 0.955, -0.053), at(screenFace('photo', 0.068, 0.028), 0, 0.955, -0.0505)));
   g.add(part('switch', at(box(0.1, 0.06, 0.03, 0xdfe8ea), 0, 0.85, -0.07), at(sph(0.012, 0x46a758, { emissive: 0x0f3d1c }), 0.03, 0.86, -0.05)));
   g.add(part('lamphead', at(box(0.6, 0.09, 0.32, 0xf3f7f8), 0, 1.5, 0.35), at(box(0.61, 0.02, 0.33, 0x0e7c86), 0, 1.55, 0.35)));
   const leds = []; for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) leds.push(at(sph(0.022, 0x79c6ff, { emissive: 0x1d4f8a }), -0.24 + i * 0.096, 1.45, 0.28 + j * 0.13));
@@ -382,33 +522,65 @@ export function buildInstrument(type) {
 }
 
 // ---------------- คน ----------------
-export function buildPerson({ shirt = 0x0e7c86, pants = 0x24434c, skin = 0xf1c7a1, hat = null, hair = 0x3b2a20 } = {}) {
+// รูปร่างคน: ลำตัว แขน ขา เป็นแคปซูลมน มีหน้า (ตา คิ้ว ปาก) ผม และหมวกตามหน้าที่
+function capsule(r, len, color, o) { return mesh(new THREE.CapsuleGeometry(r, len, HQ ? 6 : 3, HQ ? 14 : 8), color, o); }
+export function buildPerson({ shirt = 0x0e7c86, pants = 0x24434c, skin = 0xf1c7a1, hat = null, hair = 0x3b2a20, mask = false, long = false } = {}) {
   const g = new THREE.Group();
   const legL = new THREE.Group(); const legR = new THREE.Group();
-  legL.add(at(box(0.13, 0.78, 0.15, pants), 0, -0.39, 0)); legL.add(at(box(0.14, 0.07, 0.24, 0x2f3b40), 0, -0.78, 0.04));
-  legR.add(at(box(0.13, 0.78, 0.15, pants), 0, -0.39, 0)); legR.add(at(box(0.14, 0.07, 0.24, 0x2f3b40), 0, -0.78, 0.04));
-  legL.position.set(-0.09, 0.82, 0); legR.position.set(0.09, 0.82, 0);
+  for (const L of [legL, legR]) {
+    L.add(at(capsule(0.068, 0.58, pants), 0, -0.38, 0));
+    const shoe = at(box(0.13, 0.08, 0.24, 0x2f3b40), 0, -0.79, 0.04); L.add(shoe);
+  }
+  legL.position.set(-0.095, 0.84, 0); legR.position.set(0.095, 0.84, 0);
   g.add(legL, legR);
-  g.add(at(box(0.38, 0.55, 0.22, shirt), 0, 1.1, 0));
+  // ลำตัวและสะโพก
+  const torso = at(capsule(0.17, 0.3, shirt), 0, 1.13, 0); torso.scale.set(1.05, 1, 0.72); g.add(torso);
+  const hip = at(capsule(0.15, 0.06, pants), 0, 0.88, 0); hip.rotation.z = Math.PI / 2; hip.scale.set(1, 1.05, 0.75); g.add(hip);
+  // คอเสื้อแบบชุดสครับ
+  const v = at(box(0.12, 0.08, 0.02, shade(shirt, 0.82), { sharp: true }), 0, 1.36, 0.115); v.rotation.z = Math.PI / 4; g.add(v);
   const armL = new THREE.Group(); const armR = new THREE.Group();
-  armL.add(at(box(0.1, 0.5, 0.11, shirt), 0, -0.25, 0)); armL.add(at(sph(0.055, skin), 0, -0.52, 0));
-  armR.add(at(box(0.1, 0.5, 0.11, shirt), 0, -0.25, 0)); armR.add(at(sph(0.055, skin), 0, -0.52, 0));
-  armL.position.set(-0.25, 1.36, 0); armR.position.set(0.25, 1.36, 0);
+  for (const A of [armL, armR]) {
+    A.add(at(capsule(0.055, 0.22, shirt), 0, -0.13, 0));
+    A.add(at(capsule(0.045, 0.2, skin), 0, -0.36, 0));
+    A.add(at(sph(0.05, skin), 0, -0.52, 0.0));
+  }
+  armL.position.set(-0.235, 1.37, 0); armR.position.set(0.235, 1.37, 0);
+  armL.rotation.z = 0.06; armR.rotation.z = -0.06;
   g.add(armL, armR);
-  g.add(at(sph(0.15, skin), 0, 1.55, 0));
-  g.add(at(sph(0.152, hair), 0, 1.6, -0.03));
-  if (hat) g.add(at(cyl(0.16, 0.16, 0.08, hat, 16), 0, 1.68, 0));
+  g.add(at(cyl(0.05, 0.055, 0.08, skin), 0, 1.44, 0));
+  // ศีรษะและหน้า
+  const head = new THREE.Group();
+  const face = at(sph(0.14, skin), 0, 0, 0); face.scale.set(1, 1.08, 1); head.add(face);
+  const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.148, HQ ? 20 : 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(hair));
+  hairM.position.set(0, 0.02, -0.012); hairM.rotation.x = -0.35; head.add(hairM);
+  if (long) head.add(at(capsule(0.1, 0.12, hair), 0, -0.1, -0.08));
+  for (const x of [-0.05, 0.05]) {
+    head.add(at(sph(0.016, 0x1f2a30), x, 0.02, 0.128));
+    head.add(at(box(0.04, 0.008, 0.01, shade(hair, 0.9), { sharp: true }), x, 0.06, 0.13));
+  }
+  head.add(at(sph(0.018, shade(skin, 0.9)), 0, -0.02, 0.14)); // จมูก
+  if (mask) head.add(at(box(0.17, 0.08, 0.03, 0xbfe3f2, { sharp: true }), 0, -0.05, 0.13));
+  else head.add(at(box(0.05, 0.01, 0.01, 0xb5584a, { sharp: true }), 0, -0.065, 0.132));
+  for (const x of [-0.14, 0.14]) head.add(at(sph(0.03, skin), x, 0, 0));
+  if (hat) { const h = at(sph(0.155, hat), 0, 0.05, -0.005); h.scale.set(1, 0.62, 1); head.add(h); }
+  head.position.set(0, 1.6, 0);
+  g.add(head);
   g.userData.limbs = { legL, legR, armL, armR };
+  g.userData.head = head;
   return g;
 }
 
 export function buildTech() {
   const t = buildPerson({ shirt: 0x0e7c86, pants: 0x24434c, hat: 0x0a5f67 });
-  t.add(at(box(0.12, 0.08, 0.02, 0xffffff), 0.1, 1.22, 0.115)); // ป้ายชื่อ
-  t.add(at(box(0.3, 0.06, 0.08, 0xffd166), 0, 0.84, 0.0)); // เข็มขัดเครื่องมือ
+  t.add(at(box(0.07, 0.09, 0.01, 0xffffff, { sharp: true }), 0.09, 1.2, 0.125)); // บัตรประจำตัว
+  t.add(at(box(0.05, 0.015, 0.012, 0x0e7c86, { sharp: true }), 0.09, 1.235, 0.13));
+  const belt = at(capsule(0.16, 0.02, 0x3b4b50), 0, 0.92, 0); belt.rotation.z = Math.PI / 2; belt.scale.set(1, 1.06, 0.78); t.add(belt);
+  t.add(at(box(0.1, 0.12, 0.07, 0xffd166), 0.17, 0.86, 0.05)); // กระเป๋าเครื่องมือ
+  t.add(at(box(0.012, 0.1, 0.012, 0xe5484d, { sharp: true }), 0.15, 0.95, 0.09)); // ไขควง
   return t;
 }
-export function buildNurse() { return buildPerson({ shirt: 0xffffff, pants: 0xffffff, hat: 0xf7d6e0, hair: 0x2b1d16 }); }
+export function buildNurse() { return buildPerson({ shirt: 0xf5f8fa, pants: 0xf5f8fa, hat: 0xf7d6e0, hair: 0x2b1d16, long: true }); }
+export function buildORNurse() { return buildPerson({ shirt: 0x5fb49c, pants: 0x5fb49c, hat: 0x5fb49c, hair: 0x2b1d16, mask: true }); }
 
 // ---------------- เฟอร์นิเจอร์ ----------------
 export function buildBed(patient = true) {
@@ -419,9 +591,10 @@ export function buildBed(patient = true) {
   g.add(at(box(0.06, 0.6, 0.95, 0x6f93a8), 1.0, 0.7, 0)); // หัวเตียง
   g.add(at(box(0.05, 0.35, 0.95, 0x6f93a8), -1.0, 0.58, 0));
   g.add(at(box(0.4, 0.08, 0.6, 0xffffff), 0.72, 0.64, 0)); // หมอน
+  for (const z of [-0.47, 0.47]) { g.add(at(box(0.9, 0.025, 0.025, 0xb8c6ca, { sharp: true }), 0.35, 0.78, z)); for (const x of [0.0, 0.7]) g.add(at(cyl(0.012, 0.012, 0.22, 0xb8c6ca), x, 0.67, z)); }
   if (patient) {
     g.add(at(sph(0.14, 0xf1c7a1), 0.72, 0.76, 0));
-    g.add(at(box(1.2, 0.18, 0.62, 0x9fc5e8), -0.1, 0.68, 0)); // ผ้าห่ม
+    g.add(at(box(1.2, 0.18, 0.62, 0xffffff, { map: fabricTex(0x9fc5e8), rough: 0.95 }), -0.1, 0.68, 0)); // ผ้าห่ม
   }
   return g;
 }
@@ -453,7 +626,7 @@ const WALL_T = 0.12;
 function wallSeg(g, x1, z1, x2, z2, color) {
   const len = Math.hypot(x2 - x1, z2 - z1);
   if (len < 0.05) return;
-  const w = box(len, WALL_H, WALL_T, color);
+  const w = box(len, WALL_H, WALL_T, color, { map: wallTex() });
   w.position.set((x1 + x2) / 2, WALL_H / 2, (z1 + z2) / 2);
   w.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
   g.add(w);
@@ -499,13 +672,16 @@ export function buildHospital(depts) {
   const g = new THREE.Group();
   const floors = [];
   // พื้นรอบอาคาร
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xcfe8d8));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xffffff, { map: grassTex(), rough: 0.95 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.userData.floor = true; g.add(ground);
-  const base = new THREE.Mesh(new THREE.PlaneGeometry(SITE.w, SITE.d), mat(0xd9e3e5));
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(SITE.w, SITE.d), mat(0xffffff, { map: hallTex(), rough: 0.7 }));
   base.rotation.x = -Math.PI / 2; base.position.set(SITE.x, -0.015, SITE.z); base.userData.floor = true; g.add(base);
   // ห้อง
   for (const [id, r] of Object.entries(ROOMS)) {
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.05, r.d - 0.05), mat(ROOM_FLOOR[id] || 0xffffff));
+    const fc = ROOM_FLOOR[id] || 0xffffff;
+    const ft = floorTex(fc, r.w, r.d);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.05, r.d - 0.05), ft ? new THREE.MeshStandardMaterial({ map: ft, roughness: 0.72, metalness: 0 }) : mat(fc));
+    if (!isHQ() && ft) fl.material = new THREE.MeshLambertMaterial({ map: ft });
     fl.rotation.x = -Math.PI / 2; fl.position.set(r.x, 0.0, r.z);
     fl.userData.room = id;
     floors.push(fl); g.add(fl);
@@ -514,6 +690,9 @@ export function buildHospital(depts) {
     if (id === 'shop') {
       wallSeg(g, x1, z1, x2, z1, wc); wallSeg(g, x1, z1, x1, z2, wc); wallSeg(g, x2, z1, x2, z2, wc);
       wallWithDoor(g, x1, z2, x2, z2, [0, 1.8], wc);
+      for (const x of [-0.95, 0.95]) g.add(at(box(0.1, 1.16, 0.18, 0x5b6f75), x, 0.58, z2));
+      const sg = signTex('ห้องช่าง', '#0e7c86');
+      if (sg) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.34), new THREE.MeshBasicMaterial({ map: sg })); p.position.set(1.7, 0.82, z2 + 0.07); g.add(p); }
     } else {
       const s = Math.sign(r.x);
       const inner = s < 0 ? x2 : x1, outer = s < 0 ? x1 : x2;
@@ -523,6 +702,25 @@ export function buildHospital(depts) {
       // แถบสีประจำแผนกบนผนังด้านนอก
       const stripe = box(WALL_T + 0.02, 0.18, r.d - 0.4, Number.parseInt((depts[id]?.color || '#888888').slice(1), 16));
       stripe.position.set(outer, WALL_H - 0.15, r.z); g.add(stripe);
+      const dc = depts[id]?.color || '#888888';
+      // กรอบประตู
+      for (const dz of [-0.85, 0.85]) g.add(at(box(0.18, 1.16, 0.1, 0x5b6f75), inner, 0.58, r.z + dz));
+      // ป้ายชื่อแผนกข้างประตู หันออกทางเดิน
+      const sg = signTex(depts[id]?.short || id.toUpperCase(), dc);
+      if (sg) {
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.24), new THREE.MeshBasicMaterial({ map: sg }));
+        p.position.set(inner - s * 0.075, 0.84, r.z + 1.35); p.rotation.y = -s * Math.PI / 2; g.add(p);
+      }
+      // หน้าต่างบนผนังด้านเหนือ
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.42), mat(0xbfe3f2, { opacity: 0.85, rough: 0.05, metal: 0.1 }));
+      win.position.set(r.x + s * 1.6, 0.6, z1 + 0.07); g.add(win);
+      g.add(at(box(1.9, 0.05, 0.1, 0xdfe8ea, { sharp: true }), r.x + s * 1.6, 0.38, z1 + 0.08));
+      // อ่างล้างมือใกล้ประตู
+      const sink = new THREE.Group();
+      sink.add(at(box(0.5, 0.78, 0.4, 0xdfe8ea), 0, 0.39, 0));
+      sink.add(at(cyl(0.16, 0.12, 0.06, 0xffffff, 18), 0, 0.81, 0.02));
+      sink.add(at(cyl(0.012, 0.012, 0.16, 0xb8c6ca), 0, 0.9, -0.12));
+      sink.position.set(inner - s * 0.4, 0, z2 - 0.4); sink.rotation.y = s * Math.PI / 2; g.add(sink);
     }
   }
   // เฟอร์นิเจอร์ในแผนก
@@ -537,8 +735,30 @@ export function buildHospital(depts) {
       else if (id === 'lr' && k === 'bed2') { obj = buildWarmer(); obj.rotation.y = s < 0 ? Math.PI : 0; }
       else { obj = buildBed(true); obj.rotation.y = s < 0 ? Math.PI : 0; }
       obj.userData.slot = `${id}:${k}`;
+      if (id !== 'nicu' && !(id === 'or' && k === 'bed2') && !(id === 'lr' && k === 'bed2')) {
+        // แผงหัวเตียง: ช่องออกซิเจน (เขียว) อากาศ (ขาวดำ) สุญญากาศ (เหลือง) และปลั๊ก
+        const hw = new THREE.Group();
+        hw.add(at(box(0.05, 0.24, 0.9, 0xe6ecee), 0, 0.85, 0));
+        [[0x46a758, -0.25], [0x2f3b40, -0.1], [0xf2c94c, 0.05], [0xffffff, 0.22], [0xffffff, 0.32]].forEach(([c, z]) => hw.add(at(box(0.02, 0.06, 0.06, c, { sharp: true }), -s * 0.035, 0.85, z)));
+        hw.position.set(ROOMS[id].x + s * (ROOMS[id].w / 2 - 0.1), 0, sp[k].z);
+        g.add(hw);
+      }
       obj.position.set(sp[k].x, 0, sp[k].z);
       g.add(obj);
+    }
+    // ม่านกั้นระหว่างเตียง
+    if (['ipd', 'er', 'icu', 'lr'].includes(id)) {
+      const cz = (sp.bed1.z + sp.bed2.z) / 2;
+      const cur = new THREE.Group();
+      cur.add(at(box(1.9, 0.02, 0.02, 0xb8c6ca, { sharp: true }), 0, 1.55, 0));
+      const ct = fabricTex(0xcde9e4);
+      const cm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.25, 12, 1), mat(0xffffff, { map: ct, rough: 0.95, opacity: 0.97 }));
+      cm.material.side = THREE.DoubleSide;
+      const pos = cm.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin(pos.getX(i) * 18) * 0.03);
+      cm.geometry.computeVertexNormals();
+      cm.position.set(0.3, 0.9, 0); cur.add(cm);
+      cur.position.set(sp.bed1.x, 0, cz); g.add(cur);
     }
     // ตู้ข้างเตียงและเครื่องประดับห้อง
     g.add(at(box(0.45, 0.7, 0.45, 0xdfe8ea), sp.bed2.x + s * 0.8, 0.35, sp.bed2.z + 0.85));
