@@ -1,12 +1,12 @@
 // หน้าจอทั้งหมดของเกม ซ้อนบนฉาก 3 มิติ: หน้าแรก แผนผัง ใบงาน ทำงาน เหตุการณ์ สรุปผล สมุดบันทึก วิธีเล่น
 // ถ้าเครื่องไม่รองรับ 3 มิติ (world = null) จะใช้ภาพวาดแบนแทนโดยอัตโนมัติ
-import * as E from '../core/engine.js';
-import { JOBS, LEVELS } from '../data/jobs.js';
-import { DEPARTMENTS, WORKSHOP } from '../data/departments.js';
-import { DEVICES } from '../data/devices.js';
-import { STAGES } from '../data/stages.js';
-import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js';
-import { renderStep, esc } from './steps.js';
+import * as E from '../core/engine.js?v=3';
+import { JOBS, LEVELS } from '../data/jobs.js?v=3';
+import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=3';
+import { DEVICES } from '../data/devices.js?v=3';
+import { STAGES } from '../data/stages.js?v=3';
+import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=3';
+import { renderStep, esc } from './steps.js?v=3';
 
 const NOTE = 'ตัวเลขทางเทคนิคในเกมเป็นค่าตัวอย่างเพื่อการเรียนรู้ ยังไม่ได้ตรวจกับมาตรฐานหรือคู่มือผู้ผลิต และวิธีปฏิบัติเป็นแนวทางทั่วไป ควรเทียบกับระเบียบของโรงพยาบาลจริง';
 
@@ -46,8 +46,22 @@ export class Screens {
   refresh() { if (this.current) this.current(); }
 
   setScreen(html, kind = 'sheet') {
-    this.root.className = `ui ${kind}`;
+    // ชื่อคลาสของกล่องหลักขึ้นต้นด้วย mode- เพื่อไม่ชนกับคลาส .sheet ของแผงด้านล่าง
+    this.root.className = `ui ${kind.split(' ').map((k) => `mode-${k}`).join(' ')}`;
     this.root.innerHTML = html;
+    // ปุ่มย่อหรือขยายแผงด้านล่าง เพื่อให้เห็นฉาก 3 มิติมากขึ้น
+    const sheet = this.root.querySelector('.sheet');
+    if (sheet && this.world && !sheet.classList.contains('small-sheet')) {
+      const g = sheet.querySelector('.grab');
+      const b = document.createElement('button');
+      b.className = 'fold';
+      b.type = 'button';
+      const label = () => { b.textContent = this.folded ? 'ขยายแผง ▲' : 'ย่อแผง ▼'; b.setAttribute('aria-expanded', String(!this.folded)); };
+      label();
+      sheet.classList.toggle('folded', !!this.folded);
+      b.addEventListener('click', () => { this.folded = !this.folded; sheet.classList.toggle('folded', this.folded); label(); this.syncInset(); });
+      if (g) g.replaceWith(b); else sheet.prepend(b);
+    }
     if (this.ro) {
       this.ro.disconnect();
       const sh = this.root.querySelector('.sheet');
@@ -59,7 +73,7 @@ export class Screens {
   syncInset() {
     if (!this.world) return;
     const sh = this.root.querySelector('.sheet');
-    const full = this.root.classList.contains('full');
+    const full = this.root.classList.contains('mode-full');
     if (!sh || full) { this.world.setInset(0, 0); return; }
     const r = sh.getBoundingClientRect();
     const side = window.innerWidth >= 900;

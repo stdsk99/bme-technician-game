@@ -1,7 +1,7 @@
 // ฉาก 3 มิติ: กล้องหมุนรอบจุดสนใจ การแตะเลือก ตัวช่างเดิน เครื่องของงาน และเครื่องวัด
-import * as THREE from '../../vendor/three.module.min.js';
-import * as M from './models.js';
-import { ROOMS, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND } from './layout.js';
+import * as THREE from '../../vendor/three.module.min.js?v=3';
+import * as M from './models.js?v=3';
+import { ROOMS, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND } from './layout.js?v=3';
 
 const MARK = { fault: 0xb91c1c, ok: 0x15803d, glow: 0x0e7c86 };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -66,6 +66,16 @@ export class World {
       this.scene.add(n);
       this.nurses[id] = n;
     }
+
+    // ของที่อาจบังกล้อง (ผนัง เตียง ชั้นวาง คน): ซ่อนชั่วคราวเมื่ออยู่ระหว่างกล้องกับสิ่งที่กำลังดู
+    this.occluders = [];
+    this.hospital.updateMatrixWorld(true);
+    for (const o of this.hospital.children) {
+      if (o.userData.room || o.userData.floor || o.isLineSegments) continue;
+      this.occluders.push({ obj: o, box: new THREE.Box3().setFromObject(o).expandByScalar(0.08) });
+    }
+    for (const n of Object.values(this.nurses)) { n.updateMatrixWorld(true); this.occluders.push({ obj: n, box: new THREE.Box3().setFromObject(n).expandByScalar(0.05) }); }
+    this.occluders.push({ obj: this.tech, box: new THREE.Box3(), dynamic: true });
 
     this.dev = null;      // เครื่องของงานปัจจุบัน
     this.inst = null;     // เครื่องวัดที่วางอยู่
@@ -279,7 +289,7 @@ export class World {
   _clearDevice() {
     if (this.dev) { this.scene.remove(this.dev.group); this.dev = null; }
     this.hideInstrument();
-    for (const o of this.hospital.children) if (o.userData.slot) o.visible = true;
+    for (const o of this.hospital.children) if (o.userData.slot) o.userData.slotHidden = false;
   }
 
   // กลับสู่สภาพว่าง: ไม่มีเครื่องของงาน ช่างยืนในห้องช่าง
@@ -321,7 +331,7 @@ export class World {
       if (big) {
         group.position.set(sp.bed1.x, 0, sp.bed1.z);
         this._face(group, sp.techBed);
-        for (const o of this.hospital.children) if (o.userData.slot === `${job.dept}:bed1`) o.visible = false;
+        for (const o of this.hospital.children) if (o.userData.slot === `${job.dept}:bed1`) o.userData.slotHidden = true;
       } else {
         group.position.set(sp.device.x, 0, sp.device.z);
         this._face(group, sp.tech);
@@ -368,7 +378,7 @@ export class World {
       this.dev = carried; this.setMarks(marks);
     }
     await this.walk(this.standFor('shop'), { carry: carried });
-    for (const o of this.hospital.children) if (o.userData.slot === `${this.job.dept}:bed1`) o.visible = true;
+    for (const o of this.hospital.children) if (o.userData.slot === `${this.job.dept}:bed1`) o.userData.slotHidden = false;
     const L = this.tech.userData.limbs; L.armL.rotation.x = 0; L.armR.rotation.x = 0;
     if (big) { carried.group.position.set(SHOP_BIG.x, 0, SHOP_BIG.z); this._face(carried.group, SHOP_BIG_STAND); }
     else { carried.group.position.set(BENCH.x - 0.15, BENCH.top, BENCH.z + 0.05); this._face(carried.group, SHOP_STAND); }
@@ -570,6 +580,36 @@ export class World {
     }
   }
 
+  // ซ่อนสิ่งที่อยู่ระหว่างกล้องกับจุดที่กำลังดู (ใช้เมื่อดูใกล้ ๆ: ห้อง เครื่อง เครื่องวัด)
+  _updateOcclusion() {
+    const close = this.mode === 'device' || this.mode === 'measure' || this.mode === 'room' || this.mode === 'follow';
+    const cam = this.camera.position;
+    const targets = [this.view.target.clone()];
+    if (close && (this.mode === 'device' || this.mode === 'measure') && this.dev) {
+      const b = new THREE.Box3().setFromObject(this.dev.group);
+      const c = new THREE.Vector3(); b.getCenter(c);
+      targets.push(c, new THREE.Vector3(b.min.x, c.y, c.z), new THREE.Vector3(b.max.x, c.y, c.z), new THREE.Vector3(c.x, c.y, b.min.z), new THREE.Vector3(c.x, c.y, b.max.z), new THREE.Vector3(c.x, b.max.y, c.z), new THREE.Vector3(c.x, b.min.y + 0.1, c.z));
+      if (this.inst) { const p = new THREE.Vector3(); this.inst.group.getWorldPosition(p); targets.push(p); }
+    }
+    const ray = new THREE.Ray(); const hit = new THREE.Vector3();
+    for (const oc of this.occluders) {
+      let hide = false;
+      if (close) {
+        if (oc.dynamic) oc.box.setFromObject(oc.obj).expandByScalar(0.05);
+        for (const t of targets) {
+          const dist = cam.distanceTo(t);
+          ray.set(cam, t.clone().sub(cam).normalize());
+          if (oc.box.containsPoint(cam)) { hide = true; break; }
+          if (ray.intersectBox(oc.box, hit) && cam.distanceTo(hit) < dist - 0.05) {
+            // ไม่ซ่อนของที่จุดที่ดูอยู่ข้างใน (เช่น พื้นห้องหรือเตียงที่เครื่องวางอยู่)
+            if (!oc.box.containsPoint(t)) { hide = true; break; }
+          }
+        }
+      }
+      oc.obj.visible = !hide && !oc.obj.userData.slotHidden;
+    }
+  }
+
   // ---------------- วนรอบการวาด ----------------
   _frame(now) {
     const dt = Math.min(0.05, (now - this.last) / 1000);
@@ -593,6 +633,7 @@ export class World {
     if (this.alarmOn) { this.alarmLight.intensity = 4 + Math.sin(now / 120) * 4; active = true; }
     if (active || this.dirty) {
       this._applyCamera();
+      this._updateOcclusion();
       this.renderer.render(this.scene, this.camera);
       this._placeLabels();
       this.dirty = false;

@@ -198,16 +198,16 @@ body.three { overflow: hidden; overscroll-behavior: none; }
 
 body.three #app { position: fixed; inset: 0; max-width: none; margin: 0; min-height: 0; pointer-events: none; z-index: 3; }
 body.three #app > * { pointer-events: auto; }
-body.three .ui.full { pointer-events: auto; overflow-y: auto; background: rgba(238, 245, 246, .82); -webkit-overflow-scrolling: touch; }
+body.three .ui.mode-full { pointer-events: auto; overflow-y: auto; background: rgba(238, 245, 246, .82); -webkit-overflow-scrolling: touch; }
 .panel { max-width: 720px; margin: 0 auto; padding: 14px 14px 40px; }
-body.three .ui.full .panel { background: rgba(255, 255, 255, .9); border-radius: 18px; margin: 12px auto; box-shadow: var(--shadow); }
+body.three .ui.mode-full .panel { background: rgba(255, 255, 255, .9); border-radius: 18px; margin: 12px auto; box-shadow: var(--shadow); }
 body.three .top, body.three .playtop { position: fixed; top: 8px; left: 8px; right: 8px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, .92); padding: 8px 10px; }
-body.three .ui.full .top { position: sticky; left: auto; right: auto; top: 0; margin: 0 auto; max-width: 720px; }
+body.three .ui.mode-full .top { position: sticky; left: auto; right: auto; top: 0; margin: 0 auto; max-width: 720px; }
 
 .sheet { padding: 12px 14px 20px; }
 body.three .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
   background: rgba(255, 255, 255, .97); border-radius: 20px 20px 0 0; box-shadow: 0 -6px 24px rgba(20, 48, 58, .18); padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
-body.three .ui.play-inspect .sheet, body.three .ui.play-measure .sheet { max-height: 40vh; }
+body.three .ui.mode-play-inspect .sheet, body.three .ui.mode-play-measure .sheet { max-height: 40vh; }
 body.three .small-sheet { max-height: none; }
 .grab { width: 44px; height: 5px; border-radius: 3px; background: #c9d6d9; margin: 0 auto 10px; }
 body:not(.three) .grab { display: none; }
@@ -226,8 +226,14 @@ body.three .mapsheet .lvname { margin: 6px 0 2px; font-size: 1rem; }
 
 @media (min-width: 900px) {
   body.three .sheet { top: 76px; right: 12px; left: auto; bottom: 12px; width: 400px; max-height: none; border-radius: 18px; }
-  body.three .ui.play-inspect .sheet, body.three .ui.play-measure .sheet { max-height: none; }
+  body.three .ui.mode-play-inspect .sheet, body.three .ui.mode-play-measure .sheet { max-height: none; }
   body.three .small-sheet { bottom: auto; }
   body.three .top, body.three .playtop { right: 424px; }
   body.three .grab { display: none; }
 }
+
+.fold { display: block; margin: -4px auto 8px; font: inherit; font-size: .8rem; color: var(--muted); background: #eef4f5; border: 0; border-radius: 99px; padding: 4px 14px; cursor: pointer; }
+body:not(.three) .fold { display: none; }
+body.three .sheet.folded { max-height: 132px !important; overflow: hidden; }
+body.three .sheet.folded .step .prompt { margin-bottom: 0; }
+@media (min-width: 900px) { body.three .sheet.folded { max-height: none !important; overflow-y: auto; } body.three .fold { display: none; } }

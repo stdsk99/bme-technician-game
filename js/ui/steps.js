@@ -1,7 +1,7 @@
 // วาดขั้นตอนแต่ละชนิด (มินิเกม) และส่งผลการกดไปที่เครื่องคำนวณ
-import * as E from '../core/engine.js';
-import { DEVICES } from '../data/devices.js';
-import { deviceSVG, instrumentSVG, instrumentName } from './art.js';
+import * as E from '../core/engine.js?v=3';
+import { DEVICES } from '../data/devices.js?v=3';
+import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=3';
 
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

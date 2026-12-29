@@ -1,7 +1,7 @@
 // จุดเริ่มของเกม: โหลดข้อมูลบันทึก ฉาก 3 มิติ เสียง และหน้าจอ
-import { loadSave, storeSave, clearSave } from './core/storage.js';
-import { Screens } from './ui/screens.js';
-import { DEPARTMENTS } from './data/departments.js';
+import { loadSave, storeSave, clearSave } from './core/storage.js?v=3';
+import { Screens } from './ui/screens.js?v=3';
+import { DEPARTMENTS } from './data/departments.js?v=3';
 
 const MUTE_KEY = 'bme-oncall-muted';
 const LOW_KEY = 'bme-oncall-low';
@@ -44,7 +44,7 @@ const app = {
 async function start() {
   let world = null;
   try {
-    const { World } = await import('./render/world.js');
+    const { World } = await import('./render/world.js?v=3');
     world = World.create(document.getElementById('view'), {
       low: app.lowQuality, depts: DEPARTMENTS, labelLayer: document.getElementById('labels'),
     });

@@ -1,7 +1,7 @@
 // โมเดล 3 มิติทั้งหมดของเกม ปั้นจากรูปทรงพื้นฐานในโค้ด (ไม่ใช้ไฟล์โมเดลหรือภาพจากที่อื่น)
 // ชิ้นส่วนที่กดตรวจได้อยู่ใน Group ที่มี userData.part = รหัสชิ้นส่วน (ต้องตรงกับ js/data/devices.js)
-import * as THREE from '../../vendor/three.module.min.js';
-import { ROOMS, roomSpots, BENCH, SHOP_BIG } from './layout.js';
+import * as THREE from '../../vendor/three.module.min.js?v=3';
+import { ROOMS, roomSpots, BENCH, SHOP_BIG } from './layout.js?v=3';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const cache = new Map();
@@ -317,9 +317,9 @@ export function buildHospital(depts) {
   const floors = [];
   // พื้นรอบอาคาร
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xcfe8d8));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; g.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.userData.floor = true; g.add(ground);
   const base = new THREE.Mesh(new THREE.PlaneGeometry(19, 24), mat(0xd9e3e5));
-  base.rotation.x = -Math.PI / 2; base.position.set(0, -0.015, -0.5); g.add(base);
+  base.rotation.x = -Math.PI / 2; base.position.set(0, -0.015, -0.5); base.userData.floor = true; g.add(base);
   // ห้อง
   for (const [id, r] of Object.entries(ROOMS)) {
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.05, r.d - 0.05), mat(ROOM_FLOOR[id] || 0xffffff));
