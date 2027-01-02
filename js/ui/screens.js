@@ -1,13 +1,13 @@
 // หน้าจอทั้งหมดของเกม ซ้อนบนฉาก 3 มิติ: หน้าแรก แผนผัง ใบงาน ทำงาน เหตุการณ์ สรุปผล สมุดบันทึก วิธีเล่น
 // ถ้าเครื่องไม่รองรับ 3 มิติ (world = null) จะใช้ภาพวาดแบนแทนโดยอัตโนมัติ
-import * as E from '../core/engine.js?v=5';
-import { JOBS, LEVELS } from '../data/jobs.js?v=5';
-import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=5';
-import { DEVICES } from '../data/devices.js?v=5';
-import { STAGES } from '../data/stages.js?v=5';
-import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=5';
-import { renderStep, esc } from './steps.js?v=5';
-import { isFloorDevice } from '../render/layout.js?v=5';
+import * as E from '../core/engine.js?v=6';
+import { JOBS, LEVELS } from '../data/jobs.js?v=6';
+import { DEPARTMENTS, WORKSHOP } from '../data/departments.js?v=6';
+import { DEVICES } from '../data/devices.js?v=6';
+import { STAGES } from '../data/stages.js?v=6';
+import { mapSVG, deviceIcon, logoSVG, techSVG, instrumentName } from './art.js?v=6';
+import { renderStep, esc } from './steps.js?v=6';
+import { isFloorDevice } from '../render/layout.js?v=6';
 
 const NOTE = 'ตัวเลขทางเทคนิคในเกมเป็นค่าตัวอย่างเพื่อการเรียนรู้ ยังไม่ได้ตรวจกับมาตรฐานหรือคู่มือผู้ผลิต และวิธีปฏิบัติเป็นแนวทางทั่วไป ควรเทียบกับระเบียบของโรงพยาบาลจริง';
 
@@ -34,6 +34,7 @@ export class Screens {
       world.on('room', (id) => this.onRoomTap(id));
       world.on('part', (id) => this.onPartTap(id));
       world.on('rack', (i) => this.onRackTap(i));
+      world.on('sound', (k) => this.app.sound(k));
     }
     document.body.classList.toggle('three', !!world);
     // แจ้งฉาก 3 มิติว่าแผงด้านล่างหรือด้านข้างบังจอแค่ไหน เพื่อให้ภาพอยู่กลางพื้นที่ที่เหลือ
@@ -291,9 +292,13 @@ export class Screens {
       three: !!this.world,
       sound: (k) => this.app.sound(k),
       hooks: {
-        partReplaced: (id) => { if (this.world) this.world.flashPart(id); G.marks[id] = 'ok'; },
+        partReplaced: (id) => { G.replaced.add(id); if (this.world) { this.world.flashPart(id); this.world.setCues(this.cuesFor(G)); } G.marks[id] = 'ok'; },
         rackMarked: () => { if (this.world) this.world.markRack(this.rackState()); },
+        // แตะตรวจชิ้นที่มีอาการ (จุดเสียหรืออาการหลอก): อาการชัดขึ้น
+        inspected: (id, r) => { if ((r.fault || r.decoy) && this.world) { G.revealed.add(id); this.world.revealCue(id); } },
       },
+      replaced: new Set(),
+      revealed: new Set(),
     };
     this.G = G;
     this.current = () => this.drawPlay();
@@ -302,6 +307,7 @@ export class Screens {
     if (this.world) {
       this.world.setLabels({});
       this.world.setupJob(job, place, E.babyAt(job, 0));
+      this.world.setCues(this.cuesFor(G));
       const first = job.steps[0].type;
       this.moving(first === 'pick' ? 'ไปที่ชั้นเครื่องสำรอง…' : place === 'shop' ? 'ไปที่โต๊ะช่าง…' : `กำลังเดินไป${DEPARTMENTS[job.dept].name}…`);
       if (first === 'pick') { this.world.showRack(job.device, job.steps[0].options.length); await this.world.goToRack(); }
@@ -331,11 +337,28 @@ export class Screens {
     el.classList.toggle('soon', left >= 0 && left < 30);
   }
 
+  // อาการของจุดเสียที่ควรเห็นตอนนี้: ตั้งแต่เริ่มงานจนถึงขั้นถัดจากขั้นตรวจ และหายไปเมื่อเปลี่ยนอะไหล่ชิ้นนั้นแล้ว
+  cuesFor(G) {
+    const { job, run } = G;
+    const out = [];
+    job.steps.forEach((st, i) => {
+      if (st.type !== 'inspect' || run.step > i + 1) return;
+      for (const [part, kind] of Object.entries(st.cues || {})) if (!G.replaced.has(part)) out.push({ part, kind, revealed: G.revealed.has(part) });
+      if (st.decoy) out.push({ part: st.decoy.part, kind: st.decoy.look, decoy: true, revealed: G.revealed.has(st.decoy.part) });
+    });
+    return out;
+  }
+
   // ย้ายกล้องให้เหมาะกับขั้นตอน
   frameStep() {
     const w = this.world; if (!w) return;
     const { job, run } = this.G;
     const st = E.currentStep(run, job);
+    w.setCues(this.cuesFor(this.G));
+    if (st.type === 'inspect' && this.G.soundStep !== run.step) {
+      this.G.soundStep = run.step;
+      setTimeout(() => { if (this.G && this.world && this.G.run.step === run.step) this.world.cueSounds(st.need); }, 900);
+    }
     w.setBaby(E.babyAt(job, run.step));
     w.setMarks(this.G.marks);
     const place = E.placeAt(job, run.step);
@@ -345,7 +368,7 @@ export class Screens {
       w.focusMeasure();
     } else if (st.type === 'unbox') {
       w.hideInstrument();
-      w.showCarton();
+      w.showCarton(st.carton);
       w.focusBench();
     } else if (st.type === 'pick') {
       w.hideInstrument();
@@ -383,7 +406,7 @@ export class Screens {
       `<h2>ออกจากงานนี้?</h2><p>งานนี้จะไม่ถูกบันทึกผล</p><div class="row"><button class="btn" data-m="no">ทำต่อ</button><button class="btn danger" data-m="yes">ออก</button></div>`,
       (m) => { if (m === 'yes') { this.G = null; this.stopTimer(); if (this.shift) this.shiftBoard(); else this.map(); } }));
     const h = this.root.querySelector('[data-act="hint"]');
-    if (h) h.addEventListener('click', () => { this.G.showHint[run.step] = true; E.useHint(run); this.drawPlay(false); });
+    if (h) h.addEventListener('click', () => { this.G.showHint[run.step] = true; E.useHint(run); if (this.world) this.world.pulseCues(); this.drawPlay(false); });
     const n = this.root.querySelector('[data-act="next"]');
     if (n) n.addEventListener('click', () => this.next());
     const fb = this.root.querySelector('.fb');

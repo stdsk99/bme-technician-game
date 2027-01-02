@@ -1,5 +1,5 @@
 // บันทึกความคืบหน้าในเบราว์เซอร์ (localStorage) — ไม่มีการส่งข้อมูลออกนอกเครื่อง
-import { newSave, parseSave } from './engine.js?v=5';
+import { newSave, parseSave } from './engine.js?v=6';
 
 const KEY = 'bme-oncall-save-v1';
 

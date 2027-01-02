@@ -1,8 +1,8 @@
 // โมเดล 3 มิติทั้งหมดของเกม ปั้นจากรูปทรงพื้นฐานในโค้ด (ไม่ใช้ไฟล์โมเดลหรือภาพจากที่อื่น)
 // ชิ้นส่วนที่กดตรวจได้อยู่ใน Group ที่มี userData.part = รหัสชิ้นส่วน (ต้องตรงกับ js/data/devices.js)
-import * as THREE from '../../vendor/three.module.min.js?v=5';
-import { ROOMS, WARDS, SITE, roomSpots, BENCH, SHOP_BIG, RACK } from './layout.js?v=5';
-import { RoundedBoxGeometry } from '../../vendor/addons/RoundedBoxGeometry.js?v=5';
+import * as THREE from '../../vendor/three.module.min.js?v=6';
+import { ROOMS, WARDS, SITE, roomSpots, BENCH, SHOP_BIG, RACK } from './layout.js?v=6';
+import { RoundedBoxGeometry } from '../../vendor/addons/RoundedBoxGeometry.js?v=6';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const cache = new Map();
@@ -158,6 +158,33 @@ function wave(x, X, Y, w, h, kind, c) {
   x.stroke();
 }
 // แผ่นจอที่วาดตัวเลข วางหน้าจอของเครื่อง (อยู่ในกลุ่มชิ้นส่วนจอ จึงยังแตะตรวจได้)
+// จอแบบมีอาการเสีย (ใช้ใน cues.js) phase = 0 หรือ 1 สลับกันเพื่อให้กะพริบ
+function battIcon(x, X, Y, c) { x.strokeStyle = c; x.lineWidth = 4; x.strokeRect(X, Y, 44, 22); x.fillStyle = c; x.fillRect(X + 44, Y + 6, 5, 10); x.fillRect(X + 4, Y + 4, 8, 14); }
+const SCREEN_VARIANTS = {
+  occlusion: (x, ph) => { SCREENS.pump(x); if (ph) { x.fillStyle = '#e5484d'; x.fillRect(0, 124, 256, 36); small(x, 'OCCLUSION', 60, 151, '#ffffff', 26); } },
+  spo2drop: (x, ph) => {
+    wave(x, 10, 40, 200, 28, 'ecg', '#7ff0c4'); big(x, '78', 214, 52, '#7ff0c4', 40);
+    if (ph) { x.strokeStyle = '#79c6ff'; x.lineWidth = 3; x.beginPath(); x.moveTo(10, 88); x.lineTo(210, 88); x.stroke(); big(x, '--', 214, 100, '#79c6ff', 36); }
+    else { wave(x, 10, 88, 200, 22, 'pleth', '#79c6ff'); big(x, '97', 214, 100, '#79c6ff', 36); }
+    small(x, 'NIBP 120/80', 12, 140, '#f2c94c', 22);
+  },
+  ecgdrop: (x, ph) => {
+    wave(x, 10, 40, ph ? 60 : 200, 28, 'ecg', '#7ff0c4');
+    if (ph) { x.strokeStyle = '#7ff0c4'; x.lineWidth = 3; x.beginPath(); x.moveTo(70, 40); x.lineTo(210, 40); x.stroke(); small(x, 'LEADS OFF', 90, 30, '#f2c94c', 18); }
+    big(x, ph ? '---' : '78', 214, 52, '#7ff0c4', 40);
+    wave(x, 10, 88, 200, 22, 'pleth', '#79c6ff'); big(x, '98', 214, 100, '#79c6ff', 36);
+    small(x, 'NIBP 120/80', 12, 140, '#f2c94c', 22);
+  },
+  lowbatt_defib: (x, ph) => { SCREENS.defib(x); if (ph) battIcon(x, 190, 14, '#e5484d'); small(x, 'LOW BATTERY', 14, 150, ph ? '#e5484d' : '#7a3a3a', 18); },
+  lowbatt_syringe: (x, ph) => { SCREENS.syringe(x); battIcon(x, 180, 110, ph ? '#e5484d' : '#7a3a3a'); small(x, '20%', 180, 154, '#e5484d', 20); },
+  hours: (x) => { big(x, '9850', 14, 80, '#e5484d', 56); small(x, 'h', 180, 80, '#e5484d', 26); small(x, 'REPLACE', 20, 130, '#f2c94c', 22); },
+  syr50: (x, ph) => { SCREENS.syringe(x); x.fillStyle = ph ? '#f2c94c' : '#8a7a2a'; x.fillRect(172, 18, 80, 30); small(x, '50 mL', 180, 40, '#0d2a30', 22); },
+};
+export function variantTexture(variant, phase = 0) {
+  return canvasTex(`var${variant}${phase}`, 256, 160, (x, W, H) => { x.fillStyle = '#0d2a30'; x.fillRect(0, 0, W, H); SCREEN_VARIANTS[variant](x, phase, W, H); });
+}
+export { canDraw };
+
 function screenFace(kind, w, h) {
   const t = canvasTex(`scr${kind}`, 256, 160, (x, W, H) => { x.fillStyle = '#0d2a30'; x.fillRect(0, 0, W, H); SCREENS[kind](x, W, H); });
   if (!t) return new THREE.Group();
@@ -317,7 +344,7 @@ export function buildIncubator({ baby = false } = {}) {
   const pts = [];
   for (let i = 0; i <= 12; i++) pts.push(V(-0.42 + i * 0.03, 0.66 + (i % 2 ? 0.035 : -0.035), 0.282));
   g.add(at(box(0.42, 0.12, 0.01, 0x3b4b50, { opacity: 0.35 }), -0.24, 0.66, 0.278));
-  g.add(part('heater', tube(pts, 0.008, 0xe07a3f)));
+  g.add(part('heater', tube(pts, 0.008, 0xe07a3f, { emissive: 0x7a2a00 }))); // ฮีตเตอร์ที่ทำงานปกติเรืองสีส้ม
   const fan = at(cyl(0.065, 0.065, 0.015, 0xe6ecee, 20), 0.18, 0.7, 0.282); fan.rotation.x = Math.PI / 2;
   const blades = [0, 1, 2].map((i) => { const b = at(box(0.012, 0.1, 0.004, 0x3d5a62), 0.18, 0.7, 0.292); b.rotation.z = (i * Math.PI) / 3; return b; });
   g.add(part('fan', fan, ...blades));
@@ -482,7 +509,7 @@ export function buildDevice(id, opts = {}) {
 }
 
 // กล่องเครื่องใหม่ที่เปิดแล้ว วางบนโต๊ะช่าง (ใช้ในแบบฝึกแกะกล่อง)
-export function buildCarton() {
+export function buildCarton({ padsOne = false, cordDent = false } = {}) {
   const g = new THREE.Group();
   const c = 0xc9a77c, w = 0.5, d = 0.4, h = 0.26;
   g.add(at(box(w, 0.01, d, 0xb8935f), 0, 0.005, 0));
@@ -492,10 +519,19 @@ export function buildCarton() {
   const f1 = at(box(w, 0.01, 0.2, 0xd8b88c), 0, h + 0.07, -d / 2 - 0.07); f1.rotation.x = -0.9; g.add(f1);
   const f2 = at(box(w, 0.01, 0.2, 0xd8b88c), 0, h + 0.07, d / 2 + 0.07); f2.rotation.x = 0.9; g.add(f2);
   // ของในกล่อง
-  g.add(at(box(0.18, 0.04, 0.14, 0x6c8ebf), -0.1, 0.05, -0.08));
+  // ถาดกระดาษมีช่องใส่แผ่นติดหน้าอก 2 ช่อง
+  g.add(at(box(0.22, 0.02, 0.3, 0xd8b88c, { sharp: true }), -0.1, 0.02, -0.02));
+  g.add(at(box(0.18, 0.04, 0.12, 0x6c8ebf), -0.1, 0.05, -0.09));
+  if (!padsOne) g.add(at(box(0.18, 0.04, 0.12, 0x6c8ebf), -0.1, 0.05, 0.05));
+  else g.add(at(box(0.18, 0.004, 0.12, 0xa8875a, { sharp: true }), -0.1, 0.032, 0.05)); // ช่องว่าง
   g.add(at(box(0.16, 0.08, 0.06, 0x7fbf72), 0.12, 0.06, -0.1));
   g.add(at(box(0.2, 0.02, 0.26, 0xffffff), 0.1, 0.11, 0.06)); // คู่มือ
-  g.add(at(cyl(0.05, 0.05, 0.05, 0x2f3b40, 14), -0.12, 0.05, 0.1));
+  g.add(at(cyl(0.05, 0.05, 0.05, 0x2f3b40, 14), 0.14, 0.05, 0.12));
+  if (cordDent) {
+    // ฉนวนบุบ เห็นสายทองแดง
+    g.add(at(box(0.02, 0.012, 0.012, 0xd9822b, { sharp: true }), 0.19, 0.06, 0.12));
+    g.add(at(box(0.024, 0.02, 0.016, 0x111111, { sharp: true }), 0.186, 0.045, 0.125));
+  }
   return g;
 }
 

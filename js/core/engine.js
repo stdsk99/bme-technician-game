@@ -1,9 +1,10 @@
 // เครื่องคำนวณของเกม: ไม่แตะหน้าจอ จึงทดสอบแยกได้ด้วย node --test
-import { JOBS, LEVELS, LEVEL_BUDGET } from '../data/jobs.js?v=5';
-import { EVENTS } from '../data/events.js?v=5';
-import { DEVICES } from '../data/devices.js?v=5';
-import { DEPARTMENTS } from '../data/departments.js?v=5';
-import { STAGES } from '../data/stages.js?v=5';
+import { JOBS, LEVELS, LEVEL_BUDGET } from '../data/jobs.js?v=6';
+import { EVENTS } from '../data/events.js?v=6';
+import { DEVICES } from '../data/devices.js?v=6';
+import { DEPARTMENTS } from '../data/departments.js?v=6';
+import { STAGES } from '../data/stages.js?v=6';
+import { CUE_KINDS, DECOY_LOOKS } from '../data/cues.js?v=6';
 
 export const SAVE_VERSION = 1;
 export const WRONG_INSPECT_PENALTY = 5; // วินาที ต่อการกดชิ้นส่วนที่ปกติ (นับครั้งเดียวต่อชิ้น)
@@ -207,14 +208,15 @@ export function formAnswer(run, job, fi, oi) {
 export function inspectPart(run, job, part) {
   const st = currentStep(run, job);
   if (!st || st.type !== 'inspect' || run.stepDone) return null;
-  const note = st.notes[part] || 'ปกติ';
+  const decoy = !!(st.decoy && st.decoy.part === part);
+  const note = decoy ? st.decoy.note : (st.notes[part] || 'ปกติ');
   const fault = st.need.includes(part);
   const first = !run.found[part];
   run.found[part] = true;
   if (!fault && first) run.penalty += WRONG_INSPECT_PENALTY;
   const left = st.need.filter((p) => !run.found[p]).length;
   if (left === 0) run.stepDone = true;
-  return { fault, note, left, complete: left === 0 };
+  return { fault, decoy, note, left, complete: left === 0 };
 }
 
 // เรียงขั้นตอน: กดรายการถัดไป
@@ -412,6 +414,15 @@ export function validateData() {
           if (!st.notes || !st.notes[p]) errs.push(`${at}: ชิ้น ${p} ไม่มีคำอธิบาย`);
         }
         for (const p of Object.keys(st.notes || {})) if (!d.parts[p]) errs.push(`${at}: notes มีชิ้นที่ไม่รู้จัก ${p}`);
+        // ทุกจุดเสียต้องมีอาการให้เห็นในฉาก
+        for (const p of st.need || []) if (!st.cues || !CUE_KINDS[st.cues[p]]) errs.push(`${at}: จุดเสีย ${p} ไม่มีอาการในฉาก`);
+        for (const p of Object.keys(st.cues || {})) if (!(st.need || []).includes(p)) errs.push(`${at}: อาการของ ${p} ไม่ใช่จุดเสีย`);
+        if (st.decoy) {
+          if (!d.parts[st.decoy.part] || st.need.includes(st.decoy.part)) errs.push(`${at}: อาการหลอกต้องอยู่บนชิ้นที่ปกติ`);
+          if (!DECOY_LOOKS[st.decoy.look] || !st.decoy.note) errs.push(`${at}: อาการหลอกไม่ครบ`);
+        }
+        if (j.level >= 2 && !st.decoy) errs.push(`${at}: ด่าน 2 ขึ้นไปต้องมีอาการหลอก`);
+        if (j.level < 2 && st.decoy) errs.push(`${at}: ด่าน 1 ไม่มีอาการหลอก`);
       } else if (st.type === 'unbox') {
         if (!st.items || st.items.length < 3) errs.push(`${at}: ของในกล่องน้อยกว่า 3`);
         if (!(st.items || []).some((x) => x.bad)) errs.push(`${at}: ไม่มีของที่ขาดหรือเสียหาย`);

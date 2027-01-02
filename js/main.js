@@ -1,7 +1,7 @@
 // จุดเริ่มของเกม: โหลดข้อมูลบันทึก ฉาก 3 มิติ เสียง และหน้าจอ
-import { loadSave, storeSave, clearSave } from './core/storage.js?v=5';
-import { Screens } from './ui/screens.js?v=5';
-import { DEPARTMENTS } from './data/departments.js?v=5';
+import { loadSave, storeSave, clearSave } from './core/storage.js?v=6';
+import { Screens } from './ui/screens.js?v=6';
+import { DEPARTMENTS } from './data/departments.js?v=6';
 
 const MUTE_KEY = 'bme-oncall-muted';
 const LOW_KEY = 'bme-oncall-low';
@@ -30,8 +30,22 @@ const app = {
     if (this.muted) return;
     try {
       ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-      const seq = { ok: [660, 880], bad: [220, 180], tap: [520], alarm: [880, 660, 880, 660], win: [523, 659, 784, 1047] }[kind] || [440];
+      if (kind === 'hiss') {
+        // เสียงลมรั่ว: เสียงซ่ากรองให้เหลือย่านเสียงสูง
+        const len = Math.floor(ctx.sampleRate * 0.9);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 4200; f.Q.value = 0.8;
+        const g = ctx.createGain(); g.gain.value = 0.18;
+        src.connect(f).connect(g).connect(ctx.destination);
+        src.start();
+        return;
+      }
+      const seq = { ok: [660, 880], bad: [220, 180], tap: [520], alarm: [880, 660, 880, 660], win: [523, 659, 784, 1047], beep: [1200, 0, 1200] }[kind] || [440];
       seq.forEach((f, i) => {
+        if (!f) return;
         const o = ctx.createOscillator(); const g = ctx.createGain();
         o.type = kind === 'alarm' ? 'square' : 'sine';
         o.frequency.value = f;
@@ -49,7 +63,7 @@ const app = {
 async function start() {
   let world = null;
   try {
-    const { World } = await import('./render/world.js?v=5');
+    const { World } = await import('./render/world.js?v=6');
     world = World.create(document.getElementById('view'), {
       low: app.lowQuality, depts: DEPARTMENTS, labelLayer: document.getElementById('labels'), autoLow: q !== 'high',
     });

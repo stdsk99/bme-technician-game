@@ -1,8 +1,9 @@
 // ฉาก 3 มิติ: กล้องหมุนรอบจุดสนใจ การแตะเลือก ตัวช่างเดิน เครื่องของงาน และเครื่องวัด
-import * as THREE from '../../vendor/three.module.min.js?v=5';
-import * as M from './models.js?v=5';
-import { RoomEnvironment } from '../../vendor/addons/RoomEnvironment.js?v=5';
-import { ROOMS, WARDS, SITE, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND, RACK, RACK_STAND, isFloorDevice, isBedDevice } from './layout.js?v=5';
+import * as THREE from '../../vendor/three.module.min.js?v=6';
+import * as M from './models.js?v=6';
+import { RoomEnvironment } from '../../vendor/addons/RoomEnvironment.js?v=6';
+import { makeCue } from './cues.js?v=6';
+import { ROOMS, WARDS, SITE, roomSpots, pathBetween, pathLength, BENCH, SHOP_STAND, SHOP_IDLE, SHOP_BIG, SHOP_BIG_STAND, RACK, RACK_STAND, isFloorDevice, isBedDevice } from './layout.js?v=6';
 
 const MARK = { fault: 0xb91c1c, ok: 0x15803d, glow: 0x0e7c86 };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -110,6 +111,8 @@ export class World {
     this.inst = null;     // เครื่องวัดที่วางอยู่
     this.cart = null;
     this.carton = null;   // กล่องเครื่องใหม่ (แบบฝึกแกะกล่อง)
+    this.cueFx = [];      // อาการของจุดเสียที่แสดงอยู่
+    this.cueSpec = [];
     this.rack = null;     // เครื่องสำรองบนชั้น (แบบฝึกเลือกเครื่อง)
     this.marks = {};
 
@@ -396,6 +399,8 @@ export class World {
 
   // ---------------- เครื่องของงาน ----------------
   _clearDevice() {
+    this._disposeCues();
+    this.cueSpec = [];
     if (this.dev) { this.scene.remove(this.dev.group); this.dev = null; }
     this.hideInstrument();
     this.hideCarton();
@@ -484,12 +489,14 @@ export class World {
     if (!big) {
       // เครื่องเล็ก: เปลี่ยนเป็นแบบไม่มีเสา แล้วถือไป
       const marks = this.marks; const baby = false;
+      this._disposeCues();
       this.scene.remove(this.dev.group);
       const model = M.buildDevice(this.job.device, { onBench: true, baby });
       this._shadows(model.group);
       carried = { model, group: model.group, place: 'carry' };
       this.scene.add(model.group);
       this.dev = carried; this.setMarks(marks);
+      this._applyCues();
     }
     await this.walk(this.standFor('shop'), { carry: carried });
     for (const o of this.hospital.children) if (o.userData.slot === `${this.job.dept}:bed1`) o.userData.slotHidden = false;
@@ -500,6 +507,76 @@ export class World {
     carried.group.updateMatrixWorld(true);
     this.faceTo(this.devicePos());
     this.invalidate();
+  }
+
+  // ---------------- อาการของจุดเสีย ----------------
+  // list: [{ part, kind, decoy, revealed }] ตั้งใหม่ทุกขั้น อาการที่มีอยู่แล้วจะไม่สร้างซ้ำ
+  setCues(list) {
+    this.cueSpec = list.map((c) => ({ ...c }));
+    this._applyCues();
+  }
+
+  _applyCues() {
+    if (!this.dev) return;
+    const key = (c) => `${c.part}|${c.kind}|${c.decoy ? 1 : 0}`;
+    const want = new Map(this.cueSpec.map((c) => [key(c), c]));
+    this.cueFx = this.cueFx.filter((fx) => { if (want.has(key(fx))) return true; fx.dispose(); return false; });
+    for (const [k, c] of want) {
+      let fx = this.cueFx.find((f) => key(f) === k);
+      if (!fx) {
+        try { fx = makeCue(this, this.dev.model, c.part, c.kind, c.decoy); } catch (e) { console.warn('แสดงอาการไม่ได้', c, e); fx = null; }
+        if (!fx) continue;
+        this.cueFx.push(fx);
+      }
+      fx.level = c.revealed ? 2 : 1;
+    }
+    this.dev.group.updateMatrixWorld(true);
+    this.invalidate();
+  }
+
+  _disposeCues() { for (const fx of this.cueFx) fx.dispose(); this.cueFx = []; }
+
+  // แตะตรวจชิ้นที่มีอาการแล้ว: อาการชัดขึ้น และกล้องเข้าใกล้ชิ้นนั้น
+  revealCue(part) {
+    let hit = false;
+    for (const c of this.cueSpec) if (c.part === part) { c.revealed = true; hit = true; }
+    for (const fx of this.cueFx) if (fx.part === part) { fx.level = 2; if (fx.sound) this.emit('sound', fx.sound); }
+    if (hit) this.focusPart(part);
+    this.invalidate();
+  }
+
+  // ขอคำใบ้: อาการของจุดเสียชัดขึ้นชั่วครู่
+  pulseCues() { for (const fx of this.cueFx) if (!fx.decoy) fx.pulse = 2.5; this.invalidate(); }
+
+  // เสียงของอาการ (เล่นครั้งเดียวเมื่อเริ่มขั้นตรวจ)
+  cueSounds(parts) {
+    const kinds = new Set(this.cueFx.filter((fx) => !fx.decoy && fx.sound && (!parts || parts.includes(fx.part))).map((fx) => fx.sound));
+    for (const k of kinds) this.emit('sound', k);
+  }
+
+  focusPart(part) {
+    const g = this.dev && this.dev.model.parts[part];
+    if (!g) return Promise.resolve();
+    // เล็งที่อาการที่มองเห็น ถ้าไม่มีก็เล็งตัวชิ้นส่วน (ไม่รวมสายถ้ามีตัวหลักอยู่)
+    g.updateMatrixWorld(true);
+    const all = [], fx = [];
+    g.traverse((o) => { if (!o.isMesh) return; if (o.userData.cue) { if (o.visible && !o.userData.noFocus) fx.push(o); } else all.push(o); });
+    const solid = all.filter((m) => m.geometry.type !== 'TubeGeometry');
+    const b = new THREE.Box3();
+    for (const m of (fx.length ? fx : solid.length ? solid : all)) b.expandByObject(m);
+    if (b.isEmpty()) return Promise.resolve();
+    const c = new THREE.Vector3(); b.getCenter(c);
+    const sz = new THREE.Vector3(); b.getSize(sz);
+    const r = Math.max(this.limits.rMin, this._fit(Math.max(0.14, sz.length() * 0.7)));
+    // ชิ้นที่อยู่ด้านหลังเครื่อง: หมุนกล้องไปดูด้านหลัง
+    let theta = this.view.theta;
+    const local = this.dev.group.worldToLocal(c.clone()).sub(this.dev.model.center);
+    if (local.z < -0.05) theta = this.dev.group.rotation.y + Math.PI - 0.5;
+    // ชิ้นที่อยู่สูงเหนือศีรษะ (หลอดไฟด้านใต้โคม): มองจากด้านล่างขึ้นไป
+    let phi = this.view.phi;
+    if (local.y > 0.3) { phi = 2.2; this.limits = { ...this.limits, phiMax: Math.max(this.limits.phiMax ?? 0, 2.3) }; }
+    this.mode = 'device'; this.pickParts = true; this.follow = null;
+    return this.goTo({ target: c, theta, phi, r: Math.min(r, this.view.r) }, 0.6);
   }
 
   // ---------------- สีบอกผลการตรวจ ----------------
@@ -567,9 +644,9 @@ export class World {
   }
 
   // ---------------- กล่องเครื่องใหม่ ----------------
-  showCarton() {
+  showCarton(opts) {
     this.hideCarton();
-    const c = M.buildCarton();
+    const c = M.buildCarton(opts);
     c.position.set(BENCH.x + 0.5, BENCH.top, BENCH.z + 0.02);
     c.rotation.y = 0.15;
     this._shadows(c);
@@ -809,6 +886,7 @@ export class World {
       active = true;
     }
     if (this.alarmOn) { this.alarmLight.intensity = 4 + Math.sin(now / 120) * 4; active = true; }
+    if (this.cueFx.length && this.mode !== 'overview') { for (const fx of this.cueFx) fx.tick(dt); active = true; }
     // วัดความลื่นช่วงที่ภาพเคลื่อนไหว ถ้าช้ากว่าราว 22 ภาพต่อวินาทีต่อเนื่อง ให้ลดคุณภาพ
     if (this.hq && this.autoLow && !this.downgraded && active) {
       this.perf = this.perf || { t: 0, n: 0 };

@@ -58,3 +58,23 @@ test('เส้นทางเดินจากห้องช่างไป�
     }
   }
 });
+
+test('ทุกจุดเสียและอาการหลอกแสดงในฉากได้ และเอาออกแล้วกลับเป็นเหมือนเดิม', async () => {
+  const { makeCue } = await import('../js/render/cues.js');
+  const world = { emit() {} };
+  JOBS.forEach((job) => job.steps.forEach((st, i) => {
+    if (st.type !== 'inspect') return;
+    const onBench = job.shopFrom != null && i >= job.shopFrom && !isFloorDevice(job.device);
+    const m = buildDevice(job.device, { onBench });
+    const count = () => { let n = 0; m.group.traverse(() => { n++; }); return n; };
+    const n0 = count();
+    const list = [...Object.entries(st.cues).map(([p, k]) => [p, k, false]), ...(st.decoy ? [[st.decoy.part, st.decoy.look, true]] : [])];
+    const fxs = list.map(([p, k, d]) => { const fx = makeCue(world, m, p, k, d); assert.ok(fx, `${job.id} ${p} ${k}`); return fx; });
+    for (let t = 0; t < 30; t++) for (const fx of fxs) fx.tick(0.1);
+    fxs.forEach((fx) => { fx.level = 2; fx.tick(0.1); });
+    // อาการที่แตะได้ต้องเป็นของชิ้นนั้น
+    m.group.traverse((o) => { if (o.userData.cue && o.isMesh) assert.ok(o.userData.part, `${job.id} อาการต้องระบุชิ้นส่วน`); });
+    for (const fx of fxs) fx.dispose();
+    assert.equal(count(), n0, `${job.id} เอาอาการออกแล้วต้องเหลือเท่าเดิม`);
+  }));
+});

@@ -1,7 +1,7 @@
 // วาดขั้นตอนแต่ละชนิด (มินิเกม) และส่งผลการกดไปที่เครื่องคำนวณ
-import * as E from '../core/engine.js?v=5';
-import { DEVICES } from '../data/devices.js?v=5';
-import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=5';
+import * as E from '../core/engine.js?v=6';
+import { DEVICES } from '../data/devices.js?v=6';
+import { deviceSVG, instrumentSVG, instrumentName } from './art.js?v=6';
 
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -100,7 +100,7 @@ export function renderStep(el, G, onChange) {
       ${G.three ? '<p class="how">ลากนิ้วเพื่อหมุนเครื่อง ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม แล้วแตะชิ้นส่วนที่อยากตรวจ</p>' : `<div class="devwrap">${deviceSVG(st.device, marks)}</div>`}
       <div class="found">${left ? `เหลืออีก ${left} จุด · ตรวจชิ้นที่ปกติเสียเวลา ${E.WRONG_INSPECT_PENALTY} วินาที` : 'พบครบแล้ว'}</div>
       <ul class="notes">
-        ${Object.keys(run.found).map((p) => `<li class="${st.need.includes(p) ? 'bad' : 'good'}"><b>${esc(dev.parts[p])}</b> ${esc(st.notes[p] || 'ปกติ')}</li>`).join('')}
+        ${Object.keys(run.found).map((p) => `<li class="${st.need.includes(p) ? 'bad' : 'good'}"><b>${esc(dev.parts[p])}</b> ${esc(st.decoy && st.decoy.part === p ? st.decoy.note : (st.notes[p] || 'ปกติ'))}</li>`).join('')}
       </ul>
       ${G.three && !run.stepDone ? `<details class="chips"><summary>แตะยาก? เลือกจากชื่อชิ้นส่วนแทนได้</summary>
         ${Object.entries(dev.parts).map(([pid, name]) => `<button class="chip ${run.found[pid] ? (st.need.includes(pid) ? 'bad' : 'good') : ''}" data-chip="${pid}">${esc(name)}</button>`).join('')}
@@ -189,6 +189,7 @@ export function doInspect(G, part, onChange) {
   const r = E.inspectPart(run, job, part);
   if (!r) return;
   G.marks[part] = r.fault ? 'fault' : 'ok';
+  if (G.hooks && G.hooks.inspected) G.hooks.inspected(part, r);
   G.feedback = { kind: r.fault ? 'ok' : 'info', text: `${DEVICES[st.device].parts[part]}: ${r.note}` };
   G.sound(r.fault ? 'ok' : 'tap');
   onChange();
